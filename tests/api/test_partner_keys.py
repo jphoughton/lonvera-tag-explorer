@@ -137,7 +137,9 @@ def test_list_shows_only_own_vendor_in_a_minimal_shape(anon, pk, pkey, client, s
     body = r.get_json()
     assert [t["id"] for t in body["tickets"]] == [mine["id"]] and body["count"] == 1 and body["limit"] == 100
     assert set(body["tickets"][0]) == {"id", "concept_name", "product", "cluster", "icp", "pain_point", "concept_kind", "variations", "vendor", "for_week", "due_date", "status", "created_at", "updated_at", "needs_creative", "tags"}
-    assert body["tickets"][0]["tags"] in ("pending", "complete")
+    assert body["tickets"][0]["tags"] in ("pending", "complete") and body["tickets"][0]["due_date"] is None          # the key stays for partner tools, with no date in it
+    full = anon.get(f"/api/priorities/partner/all-tickets/{mine['id']}", headers=bearer(pk)).get_json()["ticket"]
+    assert full["due_date"] is None and full["due_in_days"] is None and full["overdue"] is False and "due_changed" not in [e["kind"] for e in full["history"]]
     assert [t["id"] for t in anon.get("/api/priorities/partner/tickets", headers=bearer(anon_victoria)).get_json()["tickets"]] == [other["id"]]
     assert anon.get("/api/priorities/partner/tickets?status=in_production", headers=bearer(pk)).get_json()["count"] == 0
     assert anon.get(f"/api/priorities/partner/tickets?week={MONDAY}", headers=bearer(pk)).get_json()["count"] == 1

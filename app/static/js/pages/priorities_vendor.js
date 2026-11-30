@@ -22,28 +22,6 @@ const SECTION_OF = { assigned: 'todo', brief_sent: 'todo', in_production: 'prod'
 const STATUS_OF_STAGE = { ideation: 'assigned', assigned: 'assigned', brief: 'brief_sent', brief_sent: 'brief_sent', creative_in: 'in_production', ready: 'ready', launched: 'launched' };
 export const statusOf = (r) => r.status || STATUS_OF_STAGE[r.stage] || 'assigned';
 
-const pad = (n) => String(n).padStart(2, '0');
-function dayDiff(iso) {                                              // whole days from today (local) to a YYYY-MM-DD date; negative = past
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
-  if (!m) return null;
-  const t = new Date(); const a = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()); const b = Date.UTC(+m[1], +m[2] - 1, +m[3]);
-  return Math.round((b - a) / 86400000);
-}
-export function dueChip(r) {
-  if (!r.due_date) return null;
-  const st = statusOf(r);
-  const d = dayDiff(r.due_date);
-  const open = st !== 'ready' && st !== 'launched';
-  const late = open && (r.overdue === true || (r.overdue == null && d != null && d < 0));
-  const soon = open && !late && d != null && d <= 2;
-  const dt = new Date(r.due_date.slice(0, 10) + 'T12:00:00');
-  const day = isNaN(dt) ? r.due_date : dt.toLocaleDateString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric' });
-  let text = 'Due ' + day;
-  if (late && d != null) text = `Overdue by ${-d} day${d === -1 ? '' : 's'}`;
-  else if (open && d === 0) text = 'Due today';
-  else if (open && d === 1) text = 'Due tomorrow';
-  return h('span', { class: 'prod-v-chip prod-v-due' + (late ? ' is-late' : soon ? ' is-soon' : ''), 'data-testid': 'prod-v-due', 'data-state': late ? 'overdue' : soon ? 'soon' : 'ok' }, text);
-}
 const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
 const isChanges = (c) => c && c.author_kind === 'app' && /^\s*changes requested/i.test(c.body || '');
 
@@ -183,8 +161,7 @@ export async function vendorPage(ctx) {
       factsEl(r), mediaOf(r) ? h('p', { class: 'pri-sub' }, mediaOf(r)) : null,
       h('div', { class: 'prod-v-chips' },
         h('span', { class: 'prod-v-chip', 'data-testid': 'prod-v-product' }, productName(r.product)),
-        fmt ? h('span', { class: 'prod-v-chip', title: formatLabel(fmt), 'data-testid': 'prod-v-format' }, fmt.code) : null,
-        dueChip(r)),
+        fmt ? h('span', { class: 'prod-v-chip', title: formatLabel(fmt), 'data-testid': 'prod-v-format' }, fmt.code) : null),
       banner,
       r.brief_url ? link(r.brief_url, 'Open brief', { class: 'prod-v-brief prod-ext', 'data-testid': 'prod-v-brief', title: r.brief_url }) : h('p', { class: 'prod-v-none', 'data-testid': 'prod-v-nobrief' }, 'The brief has not been added yet.'),
       h('div', null, x.button()), host,

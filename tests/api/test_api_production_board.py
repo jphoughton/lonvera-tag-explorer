@@ -1,5 +1,5 @@
 """The Production board API (migration 245, app/priorities_assign.py): stored status and the one set_status writer, the transition rules for app users and vendors, drag-and-drop moves and their
-position maths, due dates and priority, comments, vendor capacity, the board payload, the Creative Tracker pull-forward and the backfill. Vendors never see the internal note, the history or another vendor's data."""
+position maths, priority (no due date is ever returned), comments, vendor capacity, the board payload, the Creative Tracker pull-forward and the backfill. Vendors never see the internal note, the history or another vendor's data."""
 import datetime as dt
 import itertools
 import pathlib
@@ -46,42 +46,37 @@ def vpatch(anon, tok, aid, **body):
 def test_a_new_assignment_carries_the_board_fields(client, snaps):
     a = one(client)
     assert a["status"] == "assigned" and a["status_label"] == "Assigned" and a["stage"] == "assigned"
-    assert a["due_date"] == "2026-11-13" and a["priority"] == "normal" and a["comment_count"] == 0 and a["status_changed_at"]
-    assert a["position"] > 0 and isinstance(a["overdue"], bool)
+    assert not {"due_date", "due_in_days", "overdue"} & set(a) and a["priority"] == "normal" and a["comment_count"] == 0 and a["status_changed_at"]
+    assert a["position"] > 0
     b = one(client, "Victoria")
     assert b["position"] > a["position"]                                                # new cards go to the bottom of the column
-    assert a["due_in_days"] == (dt.date(2026, 11, 13) - pa.today_pt()).days
 
 
-def test_due_date_priority_and_the_default_due_date_following_the_week(client, snaps):
+def test_due_date_is_still_stored_and_accepted_but_never_returned(client, snaps, pg):
+    def stored(aid):
+        got = pg.execute("SELECT due_date FROM creative_priorities_assignments WHERE id = %s", (aid,)).fetchone()[0]
+        pg.rollback()
+        return got
+
     a = one(client)
+    assert stored(a["id"]) == dt.date(2026, 11, 13)
     d = patch(client, a["id"], for_week=NEXT_MONDAY).get_json()
-    assert d["due_date"] == "2026-11-20"                                                # the default Friday moved with the week
-    d = patch(client, a["id"], due_date="2026-11-18", priority="high").get_json()
-    assert d["due_date"] == "2026-11-18" and d["priority"] == "high"
-    d = patch(client, a["id"], for_week=MONDAY).get_json()
-    assert d["due_date"] == "2026-11-18"                                                # a due date set by hand stays
-    assert patch(client, a["id"], due_date=None).get_json()["due_date"] is None
-    d = patch(client, a["id"]).status_code
-    assert d == 400
+    assert stored(a["id"]) == dt.date(2026, 11, 20)                                     # the stored default Friday still follows the week
+    r = patch(client, a["id"], due_date="2026-11-18", priority="high")                 # an older caller that still sends it does not get an error
+    d = r.get_json()
+    assert r.status_code == 200 and d["priority"] == "high" and stored(a["id"]) == dt.date(2026, 11, 18)
+    assert not {"due_date", "due_in_days", "overdue"} & set(d)
+    assert patch(client, a["id"], due_date=None).status_code == 200 and stored(a["id"]) is None
+    assert patch(client, a["id"]).status_code == 400
     for bad in ({"due_date": "soon"}, {"due_date": 5}, {"priority": "urgent"}, {"position": "top"}, {"position": True}, {"status": "nope"}, {"status": "dropped"}, {"comment": 5}):
         r = patch(client, a["id"], **bad)
         assert r.status_code == 400 and r.get_json()["error"], bad
-    kinds = [e["kind"] for e in next(r for r in client.get("/api/priorities/assignments").get_json()["rows"] if r["id"] == a["id"])["history"]]
-    assert kinds == ["assigned", "week", "due_changed", "due_changed", "priority_changed", "week", "due_changed"]
-
-
-def test_overdue_and_due_in_days(client, snaps):
-    a = one(client)
-    today = pa.today_pt()
-    d = patch(client, a["id"], due_date=(today - dt.timedelta(days=2)).isoformat()).get_json()
-    assert d["due_in_days"] == -2 and d["overdue"] is True
-    d = patch(client, a["id"], due_date=today.isoformat()).get_json()
-    assert d["due_in_days"] == 0 and d["overdue"] is False
-    patch(client, a["id"], due_date=(today - dt.timedelta(days=5)).isoformat())
-    d = patch(client, a["id"], launched=True).get_json()
-    assert d["status"] == "launched" and d["due_in_days"] is None and d["overdue"] is False        # a launched card is never overdue
-    assert patch(client, a["id"], launched=False, dropped=True).get_json()["due_in_days"] is None
+    row = next(r for r in client.get("/api/priorities/assignments").get_json()["rows"] if r["id"] == a["id"])
+    assert not {"due_date", "due_in_days", "overdue"} & set(row)
+    assert [e["kind"] for e in row["history"]] == ["assigned", "week", "priority_changed"]          # "Due date changed" rows are kept in the database but not shown
+    n = pg.execute("SELECT count(*) FROM creative_priorities_assignment_events WHERE assignment_id = %s AND kind = 'due_changed'", (a["id"],)).fetchone()[0]
+    pg.rollback()
+    assert n == 3
 
 
 # ---------------------------------------------------------------------------------------------------------------- transitions
@@ -222,9 +217,9 @@ def test_vendor_payload_has_the_board_fields_and_never_the_internal_ones(client,
     tok = link(client)["token"]
     client.post(f"/api/priorities/assignments/{a['id']}/comments", json={"body": "hello vendor"})
     row = anon.get(f"/api/priorities/vendor/{tok}").get_json()["rows"][0]
-    for k in ("status", "status_label", "due_date", "due_in_days", "overdue", "comment_count"):
+    for k in ("status", "status_label", "comment_count"):
         assert k in row, k
-    assert row["status"] == "assigned" and row["due_date"] == "2026-11-13" and row["comment_count"] == 1
+    assert row["status"] == "assigned" and "due_date" not in row and row["comment_count"] == 1
     for k in ("note", "history", "created_by", "updated_by", "suggested_concept_ids", "priority", "position"):
         assert k not in row, k
     assert "internal only" not in anon.get(f"/api/priorities/vendor/{tok}").get_data(as_text=True)
@@ -462,7 +457,7 @@ def test_board_shape_order_filters_and_capacity(client, snaps):
     assert client.get("/api/priorities/board?vendor=Nobody").status_code == 400
     assert client.get("/api/priorities/board?week=soon").status_code == 400
     one_card = d["columns"][0]["cards"][1]
-    for k in ("id", "status", "status_label", "stage", "due_date", "due_in_days", "overdue", "priority", "position", "comment_count", "status_changed_at", "vendor", "for_week", "ads", "format_code"):
+    for k in ("id", "status", "status_label", "stage", "priority", "position", "comment_count", "status_changed_at", "vendor", "for_week", "ads", "format_code"):
         assert k in one_card, k
 
 

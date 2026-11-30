@@ -1,4 +1,4 @@
-"""Vendor page "My tasks" (/priorities/vendor/<token>) against tests/ui/mock_production_vendor.py: sections, due chips, the three vendor transitions, Submit blocked without a creative link, comment thread,
+"""Vendor page "My tasks" (/priorities/vendor/<token>) against tests/ui/mock_production_vendor.py: sections, the three vendor transitions, Submit blocked without a creative link, comment thread,
 the Changes requested banner, phone layout and what a vendor never sees."""
 import json
 import re
@@ -52,18 +52,16 @@ def test_sections_render_with_counts_and_a_plain_count_line(anon_page):
     assert "—" not in page.locator("[data-testid=prod-vendor-page]").text_content()
 
 
-def test_card_shows_product_format_due_chip_and_brief_button(anon_page):
+def test_card_shows_product_format_brief_button_and_no_due_date(anon_page):
     page = open_page(anon_page)
     c = card(page, 1)
     assert c.locator("[data-testid=prod-v-format]").text_content().strip() == "F1"
     assert "Beef Liver" in c.locator("[data-testid=prod-v-product]").text_content()
-    assert c.locator("[data-testid=prod-v-due]").text_content().strip() == "Due tomorrow" and c.locator("[data-testid=prod-v-due]").get_attribute("data-state") == "soon"
     brief = c.locator("[data-testid=prod-v-brief]")
     assert brief.get_attribute("href").endswith("brief1") and brief.get_attribute("target") == "_blank" and "noopener" in brief.get_attribute("rel")
-    assert card(page, 3).locator("[data-testid=prod-v-due]").text_content().strip() == "Overdue by 2 days"
-    assert card(page, 3).locator("[data-testid=prod-v-due]").get_attribute("data-state") == "overdue"
-    assert card(page, 2).locator("[data-testid=prod-v-due]").get_attribute("data-state") == "ok"
-    assert card(page, 6).locator("[data-testid=prod-v-due]").get_attribute("data-state") == "ok"      # done work is never overdue
+    assert page.locator("[data-testid=prod-v-due]").count() == 0
+    text = page.locator("[data-testid=prod-vendor-page]").text_content()
+    assert "Overdue" not in text and "Due " not in text
     assert card(page, 1).locator("[data-testid=prod-format-text]").text_content().startswith("F1 Long animated story")
     assert card(page, 1).locator("[data-testid=prod-story]").count() == 1
 

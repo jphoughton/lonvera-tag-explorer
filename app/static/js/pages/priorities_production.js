@@ -8,7 +8,7 @@ import { expander } from './priorities_panel.js';
 import { pageHeader } from '../ui/pagehead.js';
 import { filterRow, seg, selectCtl, multiCtl, checkCtl, searchCtl } from '../ui/pagefilters.js';
 
-import { eventLine, STAGES, STATUSES, STATUS_LABEL, statusOf, VENDOR_FALLBACK, md, weekLabel, ticketTitle, richLines, PRODUCT_NAMES, mediaOf, adCount, conceptName, factsEl, variationGroups, variationLabel, productName, stageLabel, today, mondayOf, addDays, formatLabel, rowFormat, launchedShort, resultText, link, short, askDialog, toast, dueInfo } from './production_common.js';
+import { eventLine, STAGES, STATUSES, STATUS_LABEL, statusOf, VENDOR_FALLBACK, md, weekLabel, ticketTitle, richLines, PRODUCT_NAMES, mediaOf, adCount, conceptName, factsEl, variationGroups, variationLabel, productName, stageLabel, today, mondayOf, addDays, formatLabel, rowFormat, launchedShort, resultText, link, short, askDialog, toast } from './production_common.js';
 import { board as boardView, loadBars } from './production_board.js';
 import { plan as planView } from './production_plan.js';
 import { openDrawer } from './production_drawer.js';
@@ -30,7 +30,7 @@ export async function productionPage(ctx) {
   const VIEWS = [['board', 'Board'], ['list', 'List'], ['plan', 'Plan'], ['cuts', 'By cut']];
   const oldNeedsBrief = ctx.params.view === 'backlog' || ctx.params.view === 'needs-brief' || /needs-brief|backlog/i.test(location.hash || '');       // the removed Needs brief view: its concepts are the Proposed Concept lane on the Board
   const st = { view: VIEWS.some(([k]) => k === ctx.params.view) ? ctx.params.view : 'board', week: ctx.params.week || '', vendor: ctx.params.vendor || '', product: ctx.params.product || '', cluster: ctx.params.cluster || '', icp: ctx.params.icp || '', pain: ctx.params.pain || '', media: ['image', 'video', 'none'].includes(ctx.params.media) ? ctx.params.media : '', closed: ctx.params.closed === '1',
-    stage: ctx.params.stage || '', overdue: ctx.params.overdue === '1', q: ctx.params.q || '', group: ctx.params.group === 'vendor' ? 'vendor' : '', card: ctx.params.card || '', cols: { priority: false, ready: false } };
+    stage: ctx.params.stage || '', q: ctx.params.q || '', group: ctx.params.group === 'vendor' ? 'vendor' : '', card: ctx.params.card || '', cols: { priority: false, ready: false } };
   const CUT_KEYS = CUT_DIMS.map(([k]) => k);
   const CUT_STAGES = ['assigned', 'brief_sent', 'in_production', 'in_review', 'ready', 'launched'];
   const CUT_PRESETS = ['7', '14', '30', '90', 'mtd', 'lastmonth'];
@@ -94,7 +94,7 @@ export async function productionPage(ctx) {
   async function reload() {
     try { await load(); drawView(); if (drawer) drawer.refresh(); return true; } catch (e) { abortOk(e); say(e.message || 'Could not load.', true); return false; }
   }
-  const sync = () => navigate(href('/priorities/production', { view: st.view === 'board' ? '' : st.view, week: st.week, vendor: st.vendor, product: st.product, cluster: st.cluster, icp: st.icp, pain: st.pain, media: st.media, closed: st.closed ? 1 : '', stage: st.stage, overdue: st.overdue ? 1 : '', q: st.q, group: st.group, card: st.card, ...(st.view === 'cuts' ? { by: st.cuts.by.join(','), preset: st.cuts.preset || 'custom', from: st.cuts.from, to: st.cuts.to, po: st.cuts.pipelineOnly ? 1 : '', cs: st.cuts.stages.length === CUT_STAGES.length ? '' : st.cuts.stages.join(','), sort: st.cuts.sort.key, dir: st.cuts.sort.key ? st.cuts.sort.dir : '', ms: st.cuts.metrics.join(',') === CUT_METRICS.map(([k]) => k).filter((k) => k !== 'spend_share' && k !== 'rev_share').join(',') ? '' : st.cuts.metrics.join(','), qf: st.cuts.quick, mo: st.cuts.order.join(',') === CUT_METRICS.map(([k]) => k).join(',') ? '' : st.cuts.order.join(','), fc: st.cuts.f.cluster.join('|'), fi: st.cuts.f.icp.join('|'), fp: st.cuts.f.pain_point.join('|') } : {}) }), { replace: true, render: false });
+  const sync = () => navigate(href('/priorities/production', { view: st.view === 'board' ? '' : st.view, week: st.week, vendor: st.vendor, product: st.product, cluster: st.cluster, icp: st.icp, pain: st.pain, media: st.media, closed: st.closed ? 1 : '', stage: st.stage, q: st.q, group: st.group, card: st.card, ...(st.view === 'cuts' ? { by: st.cuts.by.join(','), preset: st.cuts.preset || 'custom', from: st.cuts.from, to: st.cuts.to, po: st.cuts.pipelineOnly ? 1 : '', cs: st.cuts.stages.length === CUT_STAGES.length ? '' : st.cuts.stages.join(','), sort: st.cuts.sort.key, dir: st.cuts.sort.key ? st.cuts.sort.dir : '', ms: st.cuts.metrics.join(',') === CUT_METRICS.map(([k]) => k).filter((k) => k !== 'spend_share' && k !== 'rev_share').join(',') ? '' : st.cuts.metrics.join(','), qf: st.cuts.quick, mo: st.cuts.order.join(',') === CUT_METRICS.map(([k]) => k).join(',') ? '' : st.cuts.order.join(','), fc: st.cuts.f.cluster.join('|'), fi: st.cuts.f.icp.join('|'), fp: st.cuts.f.pain_point.join('|') } : {}) }), { replace: true, render: false });
   const refresh = () => { sync(); drawChrome(); reload(); };
 
   // ---- saving
@@ -282,7 +282,6 @@ export async function productionPage(ctx) {
     return h('td', { class: 'prod-c prod-acts' }, b);
   }
 
-  const dueCell = (r) => { const d = dueInfo(r); return h('td', { class: 'prod-c prod-nowrap', 'data-testid': 'prod-due' }, d ? h('span', { class: 'prod-chip prod-chip-due' + (d.tone ? ' prod-due-' + d.tone : '') }, d.text) : '–', r.priority === 'high' ? h('span', { class: 'prod-chip prod-chip-high prod-hi' }, 'High') : null); };
   const readyCell = (r) => {
     const on = r.stage === 'ready' || r.stage === 'launched' || !!r.ready_at;
     const t = on ? 'Ready' + (r.ready_at ? ' ' + md(r.ready_at) : '') : (r.creative_url ? 'Not yet' : 'Needs creative');
@@ -294,17 +293,16 @@ export async function productionPage(ctx) {
 
   function row(r) {
     const host = h('div', { class: 'prod-xd', 'data-testid': 'prod-detail' });
-    const wrap = h('tr', { class: 'prod-detailrow', 'data-testid': 'prod-detail-row', 'data-id': r.id }, h('td', { colspan: '15', class: 'prod-xcell' }, host));
+    const wrap = h('tr', { class: 'prod-detailrow', 'data-testid': 'prod-detail-row', 'data-id': r.id }, h('td', { colspan: '14', class: 'prod-xcell' }, host));
     const x = expander({ key: 'a' + r.id, fetchDetail: () => api(`/api/priorities/assignments/${r.id}/detail`, {}, { signal: ctx.signal }), host, wrap, startOpen: openIds.has(r.id), onToggle: (o) => { if (o) openIds.add(r.id); else openIds.delete(r.id); } });
     const main = h('tr', { class: 'prod-row', 'data-testid': 'prod-row', 'data-id': r.id, 'data-stage': r.stage },
       h('td', { class: 'prod-c prod-nowrap', 'data-testid': 'prod-week' }, weekLabel(r.for_week).replace('Week of ', '')),
       h('td', { class: 'prod-c', 'data-testid': 'prod-vendor' }, r.vendor),
       h('td', { class: 'prod-c', 'data-testid': 'prod-product' }, productName(r.product)),
-      h('td', { class: 'prod-c prod-concept', 'data-testid': 'prod-concept' }, h('strong', null, x.nameButton(conceptName(r))), mediaOf(r) ? h('span', { class: 'prod-chip prod-chip-media', 'data-testid': 'prod-media' }, mediaOf(r)) : null, factsEl(r), r.note ? h('div', { class: 'pri-sub prod-note', 'data-testid': 'prod-note' }, h('strong', null, 'Note:'), h('br'), richLines(r.note)) : null, r.vendor_note ? h('div', { class: 'pri-sub', 'data-testid': 'prod-vnote' }, 'Vendor note: ' + r.vendor_note) : null, h('div', null, x.button()), historyCell(r)),
+      h('td', { class: 'prod-c prod-concept', 'data-testid': 'prod-concept' }, h('strong', null, x.nameButton(conceptName(r))), mediaOf(r) ? h('span', { class: 'prod-chip prod-chip-media', 'data-testid': 'prod-media' }, mediaOf(r)) : null, r.priority === 'high' ? h('span', { class: 'prod-chip prod-chip-high prod-hi' }, 'High') : null, factsEl(r), r.note ? h('div', { class: 'pri-sub prod-note', 'data-testid': 'prod-note' }, h('strong', null, 'Note:'), h('br'), richLines(r.note)) : null, r.vendor_note ? h('div', { class: 'pri-sub', 'data-testid': 'prod-vnote' }, 'Vendor note: ' + r.vendor_note) : null, h('div', null, x.button()), historyCell(r)),
       linkCell(r, 'brief_url', 'Brief'), linkCell(r, 'creative_url', 'Creative'), formatCell(r),
       h('td', { class: 'prod-c prod-c-stage' }, h('span', { class: 'prod-pill prod-ps-' + statusOf(r), 'data-testid': 'prod-status', title: 'Where the card sits on the Board' }, STATUS_LABEL[statusOf(r)] || statusOf(r)),
         h('span', { class: 'prod-sr', 'data-testid': 'prod-stage' }, stageLabel(r)), h('div', { class: 'pri-sub prod-result', 'data-testid': 'prod-result' }, resultText(r))),
-      dueCell(r),
       h('td', { class: 'prod-c prod-nowrap prod-col-priority', 'data-testid': 'prod-priority' }, r.priority === 'high' ? h('span', { class: 'prod-chip prod-chip-high' }, 'High') : 'Normal'),
       readyCell(r),
       adsCell(r),
@@ -333,7 +331,6 @@ export async function productionPage(ctx) {
       plan || cutv ? null : selectCtl({ name: 'Media', options: [['', 'All media'], ['image', 'Image'], ['video', 'Video'], ['none', 'Not tagged']], value: st.media, onChange: (v) => { st.media = v; sync(); drawView(); drawChrome(); }, testid: 'prod-media-filter' }),
       ...[['Cluster', 'cluster', 'cluster', 'All clusters', 'prod-cluster-filter'], ['ICP', 'icp', 'icp', 'All ICPs', 'prod-icp-filter'], ['Pain point', 'pain_point', 'pain', 'All pain points', 'prod-pain-filter']].map(([name, field, key, all, tid]) => (plan || cutv ? null
         : multiCtl({ name, allLabel: all, options: facetValues(field, st[key]).map((v) => [v, v]), values: picked(st[key]), onChange: (v) => { st[key] = v.join(','); sync(); drawView(); drawChrome(); }, testid: tid }))),
-      plan || cutv ? null : checkCtl({ label: 'Overdue only', checked: st.overdue, onChange: (v) => { st.overdue = v; sync(); drawView(); }, testid: 'prod-overdue-only' }),
       plan || cutv ? null : searchCtl({ name: 'Search', value: st.q, placeholder: 'Search concepts', onInput: (v) => { st.q = v.trim(); sync(); drawView(); }, testid: 'prod-search' }),
       plan || cutv ? null : checkCtl({ label: 'Show launched and dropped', checked: st.closed, onChange: (v) => { st.closed = v; if (!v && (st.stage === 'launched' || st.stage === 'dropped')) st.stage = ''; refresh(); }, testid: 'prod-closed' }),
       st.view === 'board' ? checkCtl({ label: 'Group by vendor', checked: st.group === 'vendor', onChange: (v) => { st.group = v ? 'vendor' : ''; sync(); drawView(); }, testid: 'prod-board-group' }) : null,
@@ -411,7 +408,7 @@ export async function productionPage(ctx) {
   // The Proposed Concept lane follows the page filters that make sense for a concept with no partner yet: week, product, cluster, ICP, pain point, image or video and search.
   function proposedLane() {
     const wk = picked(st.week);
-    const rows = st.overdue ? [] : proposed.rows.filter((r) => (!wk.length || wk.includes(r.for_week)) && productOk(r)
+    const rows = proposed.rows.filter((r) => (!wk.length || wk.includes(r.for_week)) && productOk(r)
       && (!st.q || [r.title, r.pain_point, r.cluster, r.icp, r.story, r.note].filter(Boolean).join(' ').toLowerCase().includes(st.q.toLowerCase())));
     return { rows, ready: proposed.ready, message: proposed.message, ctx: { signal: ctx.signal, vendors: vendorNames, reload } };
   }
@@ -461,9 +458,9 @@ export async function productionPage(ctx) {
   }
 
   function drawList() {
-    const all = (data.rows || []).filter(productOk).filter((r) => !st.overdue || r.overdue).filter((r) => !st.q || [r.concept_name, r.pain_point, r.cluster, r.icp, r.vendor, r.note, r.vendor_note].filter(Boolean).join(' ').toLowerCase().includes(st.q.toLowerCase()));
+    const all = (data.rows || []).filter(productOk).filter((r) => !st.q || [r.concept_name, r.pain_point, r.cluster, r.icp, r.vendor, r.note, r.vendor_note].filter(Boolean).join(' ').toLowerCase().includes(st.q.toLowerCase()));
     const shown = st.stage ? all.filter((r) => r.stage === st.stage || statusOf(r) === st.stage) : all;
-    const heads = [['Week of'], ['Vendor'], ['Product'], ['Concept'], ['Brief'], ['Creative'], ['Format', 'Optional creative format chosen for this concept'], ['Stage', 'Where the card sits on the Board'], ['Due'], ['Priority'], ['Ready', 'Ready to launch: creative delivered and checked'], ['Ads'], ['Spend', 'Total ad spend on the launched ads'], ['Return', 'Return on ad spend: revenue per dollar spent'], ['']];
+    const heads = [['Week of'], ['Vendor'], ['Product'], ['Concept'], ['Brief'], ['Creative'], ['Format', 'Optional creative format chosen for this concept'], ['Stage', 'Where the card sits on the Board'], ['Priority'], ['Ready', 'Ready to launch: creative delivered and checked'], ['Ads'], ['Spend', 'Total ad spend on the launched ads'], ['Return', 'Return on ad spend: revenue per dollar spent'], ['']];
     const colToggle = h('details', { class: 'prod-cols', 'data-testid': 'prod-cols' }, h('summary', null, 'Columns'),
       h('div', { class: 'prod-cols-menu' }, [['priority', 'Priority'], ['ready', 'Ready']].map(([k, l]) => h('label', { class: 'prod-cols-opt' }, h('input', { type: 'checkbox', 'data-testid': 'prod-cols-' + k, checked: !!st.cols[k], onchange: (e) => { st.cols[k] = e.target.checked; const t = viewHost.querySelector('.prod-table'); if (t) t.classList.toggle('prod-hide-' + k, !st.cols[k]); } }), ' ' + l))));
     viewHost.replaceChildren(shown.length

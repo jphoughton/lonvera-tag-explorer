@@ -544,12 +544,14 @@ def _history(conn, ids: list[int]) -> dict[int, list[dict]]:
         return {}
     out: dict[int, list[dict]] = {i: [] for i in ids}
     for r in rows:
+        if r["kind"] == "due_changed":          # still recorded, never shown
+            continue
         out[r["assignment_id"]].append({"at": _iso(r["at"]), "actor": r["actor"], "kind": r["kind"], "stage_before": r["stage_before"], "stage_after": r["stage_after"], "detail": r["detail"]})
     return out
 
 
 def today_pt() -> dt.date:
-    """Today's date in Pacific time (the team's day), for due dates."""
+    """Today's date in Pacific time (the team's day)."""
     from zoneinfo import ZoneInfo
     return dt.datetime.now(ZoneInfo("America/Los_Angeles")).date()
 
@@ -561,15 +563,13 @@ def effective_status(rec: dict, tracker_statuses=()) -> str:
     return t if t and status_rank(t) > status_rank(cur) else cur
 
 
-def _shape(rec: dict, ads: list[dict], vendor_view: bool = False, today: dt.date | None = None, comment_count: int = 0) -> dict:
+def _shape(rec: dict, ads: list[dict], vendor_view: bool = False, comment_count: int = 0) -> dict:
     statuses = [a["status"] for a in ads]
     status = effective_status(rec, statuses)
     stage = stage_from_status(rec, status)
     best = max(statuses, key=_tracker_rank, default=None) if statuses else None
-    d = {k: (_iso(rec[k]) if k in _TS or k in ("for_week", "due_date") else rec[k]) for k in rec}
-    due = rec.get("due_date")
-    days = None if (due is None or status == "launched" or rec.get("dropped_at")) else (due - (today or today_pt())).days
-    d.update(status=status, status_label=STATUS_LABELS[status], due_date=_iso(due), due_in_days=days, overdue=days is not None and days < 0, priority=rec.get("priority") or "normal",
+    d = {k: (_iso(rec[k]) if k in _TS or k == "for_week" else rec[k]) for k in rec if k != "due_date"}          # tickets show no due date (2026-11-30); the column is still stored
+    d.update(status=status, status_label=STATUS_LABELS[status], priority=rec.get("priority") or "normal",
              position=rec.get("position") or 0.0, comment_count=comment_count, status_changed_at=_iso(rec.get("status_changed_at")))
     if d.get("section_at_assign"):
         from etl import creative_priorities as cp
@@ -643,8 +643,7 @@ def _comment_counts(conn, ids: list[int]) -> dict[int, int]:
 def _shape_all(conn, recs: list[dict], vendor_view: bool = False, history: bool = True) -> list[dict]:
     ads = _tracker_ads(conn, recs)
     counts = _comment_counts(conn, [r["id"] for r in recs])
-    today = today_pt()
-    shaped = [_shape(r, ads[r["id"]], vendor_view, today, counts.get(r["id"], 0)) for r in recs]
+    shaped = [_shape(r, ads[r["id"]], vendor_view, counts.get(r["id"], 0)) for r in recs]
     if not vendor_view:
         _attach_launched(conn, shaped)
         _attach_copy(conn, shaped)

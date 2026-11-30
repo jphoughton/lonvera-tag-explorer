@@ -1,4 +1,4 @@
-"""Mock of the PUBLIC vendor routes of the Production board contract (feat/production-board): GET /api/priorities/vendor/<token> with status, due_date, overdue, comment_count; PATCH .../<id> with the three
+"""Mock of the PUBLIC vendor routes of the Production board contract (feat/production-board): GET /api/priorities/vendor/<token> with status, comment_count; PATCH .../<id> with the three
 vendor transitions; GET / POST .../<id>/comments. In memory. Registered BEFORE mock_priorities_assign so its vendor routes win for its own tokens; any other token falls through to that mock's view functions.
 Reset: POST /__test/vendorb3/reset. Test helper: POST /__test/vendorb3/team-comment {id, body}."""
 from __future__ import annotations
@@ -31,17 +31,17 @@ def register(app, deps):
     def reset():
         def row(i, vendor, status, **kw):
             base = {"id": i, "vendor": vendor, "product": "vita-bull", "cluster": "ED / Performance", "icp": "Bedroom Upgrade Seeker", "pain_point": f"Pain point {i}", "story": "", "for_week": monday(),
-                    "brief_url": "https://docs.google.com/document/d/brief%d" % i, "creative_url": None, "vendor_note": "", "format_code": None, "status": status, "due_date": day(4), "ads": [],
+                    "brief_url": "https://docs.google.com/document/d/brief%d" % i, "creative_url": None, "vendor_note": "", "format_code": None, "status": status, "ads": [],
                     "note": "INTERNAL NOTE %d" % i, "history": [{"kind": "secret"}]}
             return {**base, **kw}
         rows = [
-            row(1, "Madre", "assigned", pain_point="Hair Loss", product="beef-liver", cluster="Hair Thinning", icp="Thinning and Drained", due_date=day(1), format_code="F1", story="He wants the old spark back."),
-            row(2, "Madre", "brief_sent", pain_point="Joint Pain", product="boneflex", cluster="Glucosamine", icp="Tried Everything", due_date=day(9), format_code="F3"),
-            row(3, "Madre", "in_production", pain_point="Low Energy", due_date=day(-2)),
-            row(4, "Madre", "in_production", pain_point="Prostate Health", creative_url="https://drive.google.com/drive/folders/c4", due_date=day(2)),
+            row(1, "Madre", "assigned", pain_point="Hair Loss", product="beef-liver", cluster="Hair Thinning", icp="Thinning and Drained", format_code="F1", story="He wants the old spark back."),
+            row(2, "Madre", "brief_sent", pain_point="Joint Pain", product="boneflex", cluster="Glucosamine", icp="Tried Everything", format_code="F3"),
+            row(3, "Madre", "in_production", pain_point="Low Energy"),
+            row(4, "Madre", "in_production", pain_point="Prostate Health", creative_url="https://drive.google.com/drive/folders/c4"),
             row(5, "Madre", "in_review", pain_point="Belly Fat", product="beef-liver", creative_url="https://drive.google.com/drive/folders/c5", for_week=monday(-1)),
-            row(6, "Madre", "ready", pain_point="Sleep", creative_url="https://drive.google.com/drive/folders/c6", for_week=monday(-1), due_date=day(-3)),
-            row(7, "Madre", "launched", pain_point="Testosterone", creative_url="https://drive.google.com/drive/folders/c7", for_week=monday(-2), due_date=day(-9),
+            row(6, "Madre", "ready", pain_point="Sleep", creative_url="https://drive.google.com/drive/folders/c6", for_week=monday(-1)),
+            row(7, "Madre", "launched", pain_point="Testosterone", creative_url="https://drive.google.com/drive/folders/c7", for_week=monday(-2),
                 ads=[{"concept_id": "Lonvera-VitalBull-Static-5.4", "status": "8 - Launched", "launch_date": day(-9), "spend": 1240.4, "roas": 1.8}]),
             row(8, "Victoria", "assigned", pain_point="Victoria only concept", product="boneflex", note="VICTORIA SECRET NOTE"),
         ]
@@ -60,7 +60,6 @@ def register(app, deps):
         d["status_label"] = LABEL[r["status"]]
         d["stage"] = STAGE[r["status"]]
         d["stage_label"] = LABEL[r["status"]] if r["status"] not in ("in_production", "in_review") else "Creative delivered"
-        d["overdue"] = bool(r["due_date"] and r["due_date"] < day(0) and r["status"] not in ("ready", "launched"))
         d["comment_count"] = len(S["comments"][r["id"]])
         f = FORMATS.get(r.get("format_code"))
         d["format_name"], d["format_length"] = (f if f else (None, None))
