@@ -1,7 +1,7 @@
 """Production board (/priorities/production): Board (kanban), List, Plan and the card drawer against the mock (tests/ui/mock_production_board.py).
 Seeded cards (POST /__test/board/seed, on top of the four base rows): 1 Assigned (Madre), 2 In review (Madre, old Creative delivered), 3 Brief sent? no, see ids below.
  1 Assigned Madre | 2 In review Madre | 3 Assigned Victoria next week | 4 Launched Madre 2 weeks ago (old)
- 5 In production Madre high priority overdue no creative | 6 In production Victoria due tomorrow | 7 In review Victoria 2 comments | 8 Brief sent Madre
+ 5 In production Madre high priority no creative | 6 In production Victoria | 7 In review Victoria 2 comments | 8 Brief sent Madre
  9 Assigned TrybeDCShop next week | 10 Ready Victoria | 11 Launched Madre 30 days ago (hidden until Show launched and dropped)"""
 import json
 import re
@@ -97,25 +97,22 @@ def test_board_is_the_default_view_with_six_columns_in_order_and_counts(page):
     assert "—" not in page.locator("[data-testid=prod-page]").text_content()
 
 
-def test_card_shows_product_vendor_format_due_priority_comments_links_and_hints(page):
+def test_card_shows_product_vendor_format_priority_comments_links_and_hints(page):
     goto(page)
     c5 = card(page, 5)
     assert c5.locator("[data-testid=prod-card-product]").get_attribute("data-product") == "vita-bull"
     assert c5.locator("[data-testid=prod-card-vendor]").text_content() == "Madre"
     assert c5.locator("[data-testid=prod-card-format]").text_content() == "F1"
     assert "F1" in c5.locator("[data-testid=prod-card-format]").get_attribute("title")
-    assert c5.locator("[data-testid=prod-card-due]").get_attribute("data-tone") == "bad" and "Overdue" in c5.locator("[data-testid=prod-card-due]").text_content()
+    assert "Overdue" not in c5.text_content() and "Due " not in c5.text_content()
     assert c5.locator("[data-testid=prod-card-priority]").text_content() == "High"
     assert c5.locator("[data-testid=prod-card-needs]").text_content() == "Needs creative"
     c6 = card(page, 6)
-    assert c6.locator("[data-testid=prod-card-due]").get_attribute("data-tone") == "warn"            # due tomorrow
     assert c6.locator("[data-testid=prod-card-needs]").count() == 0 and c6.locator("[data-testid=prod-card-creative]").count() == 1
     c7 = card(page, 7)
     assert c7.locator("[data-testid=prod-card-comments]").text_content().strip() == "2"
     assert c7.locator("[data-testid=prod-card-brief]").get_attribute("href").endswith("/7")
-    assert card(page, 8).locator("[data-testid=prod-card-due]").get_attribute("data-tone") == ""      # later: neutral
     assert card(page, 4).locator("[data-testid=prod-card-result]").text_content().startswith("$")   # launched card shows spend and return
-    assert card(page, 4).locator("[data-testid=prod-card-due]").count() == 0
 
 
 def test_launched_is_collapsed_to_14_days_and_show_launched_and_dropped_adds_everything_and_a_dropped_lane(page, base_url):
@@ -283,7 +280,7 @@ def test_group_by_vendor_draws_a_lane_per_vendor_and_keeps_cards_in_their_own_la
     assert "group=vendor" not in page.url and page.locator("[data-testid=prod-board-lane]").count() == 0
 
 
-def test_filters_vendor_overdue_search_product_week_and_stage_param(page):
+def test_filters_vendor_search_product_week_and_stage_param(page):
     goto(page)
     choose(page, "prod-vendor", "Victoria")
     page.wait_for_function("() => document.querySelectorAll('[data-testid=prod-board-card]').length === 4 || true")
@@ -291,10 +288,8 @@ def test_filters_vendor_overdue_search_product_week_and_stage_param(page):
     assert "vendor=Victoria" in page.url
     choose(page, "prod-vendor")
     page.wait_for_function("() => new Set([...document.querySelectorAll('[data-testid=prod-card-vendor]')].map(v => v.textContent)).size > 1")
-    page.locator("[data-testid=prod-overdue-only]").check()
-    assert page.locator("[data-testid=prod-board-card]").evaluate_all("cs => cs.map(c => c.dataset.id)") == ["5"]
-    assert page.locator("[data-testid=prod-board-overdue]").count() == 1
-    page.locator("[data-testid=prod-overdue-only]").uncheck()
+    assert page.locator("[data-testid=prod-overdue-only]").count() == 0
+    assert "overdue" not in page.locator("[data-testid=prod-board]").text_content().lower()
     page.fill("[data-testid=prod-search]", "knee")
     assert page.locator("[data-testid=prod-board-card]").evaluate_all("cs => cs.map(c => c.dataset.id)") == ["7"]
     page.fill("[data-testid=prod-search]", "")
@@ -341,15 +336,15 @@ def test_drawer_actions_per_status(page):
 
 def test_drawer_edit_fields_saves_only_what_changed_and_refreshes_the_card(page):
     goto(page, "?card=6")
-    page.fill("[data-testid=prod-drawer-due]", "2030-01-15")
+    assert page.locator("[data-testid=prod-drawer-due], [data-testid=prod-drawer] input[type=date]").count() == 0
+    assert not re.search(r"\bdue\b|overdue", page.locator("[data-testid=prod-drawer]").text_content(), re.I)
     page.select_option("[data-testid=prod-drawer-priority]", "high")
     page.fill("[data-testid=prod-drawer-note]", "check the hook")
     with page.expect_request(lambda r: r.method == "PATCH" and "/assignments/6" in r.url) as ri:
         page.click("[data-testid=prod-drawer-save]")
-    assert json.loads(ri.value.post_data) == {"due_date": "2030-01-15", "priority": "high", "note": "check the hook"}
+    assert json.loads(ri.value.post_data) == {"priority": "high", "note": "check the hook"}
     page.wait_for_function("() => document.querySelector('[data-testid=prod-board-card][data-id=\"6\"] [data-testid=prod-card-priority]')")
     assert page.locator("[data-testid=prod-drawer-msg]").text_content() == "Saved."
-    assert card(page, 6).locator("[data-testid=prod-card-due]").text_content() == "Due 1/15"
     page.click("[data-testid=prod-drawer-save]")
     assert page.locator("[data-testid=prod-drawer-msg]").text_content() == "Nothing changed."
 
@@ -437,12 +432,14 @@ def test_drop_from_the_drawer_asks_to_confirm_and_removes_the_card(page):
 
 
 # ---------------------------------------------------------------------------------------------------------------- list view
-def test_list_view_has_status_due_and_priority_columns_and_opens_the_drawer(page):
+def test_list_view_has_status_and_priority_columns_and_no_due_column(page):
     goto(page, "?view=list")
     assert page.locator("[data-testid=prod-view-list]").get_attribute("aria-pressed") == "true"
     row5 = page.locator("[data-testid=prod-row][data-id='5']")
     assert row5.locator("[data-testid=prod-status]").text_content() == "In production"
-    assert "Overdue" in row5.locator("[data-testid=prod-due]").text_content()
+    assert page.locator("[data-testid=prod-table] thead th", has_text="Due").count() == 0 and page.locator("[data-testid=prod-due]").count() == 0
+    assert row5.locator("[data-testid=prod-concept] .prod-chip-high").is_visible()          # High stays visible while the Priority column is hidden
+    assert page.locator("[data-testid=prod-table] thead th").count() == page.locator("[data-testid=prod-row][data-id='5'] > td").count()
     assert row5.locator("[data-testid=prod-priority]").text_content() == "High"
     assert page.locator("[data-testid=prod-row][data-id='1'] [data-testid=prod-priority]").text_content() == "Normal"
     row5.locator("[data-testid=prod-open-card]").click()

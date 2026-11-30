@@ -23,7 +23,8 @@ MAX_VARIATIONS = 40
 MAX_BATCH = 100
 BODY_BYTES = 1024 * 1024
 WRITES_PER_MIN = 60
-LIST_FIELDS = ("id", "concept_name", "product", "cluster", "icp", "pain_point", "concept_kind", "variations", "vendor", "for_week", "due_date", "status", "created_at", "updated_at")
+LIST_FIELDS = ("id", "concept_name", "product", "cluster", "icp", "pain_point", "concept_kind", "variations", "vendor", "for_week", "status", "created_at", "updated_at")
+RETIRED_FIELDS = {"due_date": None}          # tickets have no due date (2026-11-30); partner replies keep the key, always null, so a partner's tool does not break
 _HOST = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
 PLAYS_IN_TICKET = {"Google Drive": "files and folders", "YouTube": "watch, youtu.be and shorts links", "Vimeo": "vimeo.com/<number> links", "Loom": "loom.com/share links"}
 
@@ -78,13 +79,14 @@ def shape(r: dict) -> dict:
     """The minimal ticket a partner sees: the contract fields plus needs_creative (no variation has a link yet). No spend, notes, history, comments or other vendors' data."""
     vs = [{"label": v.get("label", ""), "url": v.get("url", ""), "concept_id": v.get("concept_id", "")} for v in (r.get("variations") or []) if isinstance(v, dict)]
     out = {k: _iso(r.get(k)) for k in LIST_FIELDS}
+    out.update(RETIRED_FIELDS)
     out["variations"] = vs
     out["needs_creative"] = not any(v["url"] for v in vs)
     out["tags"] = "pending" if r.get("tag_state") == "pending" else "complete"          # pending = the system is still filling in product, market cluster, ICP, pain point and new vs iteration
     return out
 
 
-_SELECT = ("SELECT id, COALESCE(NULLIF(concept_name, ''), pain_point, '') AS concept_name, product, cluster, icp, pain_point, concept_kind, variations, vendor, for_week, due_date, status, created_at, updated_at, "
+_SELECT = ("SELECT id, COALESCE(NULLIF(concept_name, ''), pain_point, '') AS concept_name, product, cluster, icp, pain_point, concept_kind, variations, vendor, for_week, status, created_at, updated_at, "
            "creative_url, tracker_concept_ids{tag} FROM creative_priorities_assignments")
 
 
@@ -171,6 +173,7 @@ HIDE = ("created_by", "updated_by", "launched_ad_ids", "launched_ads", "ads_tota
 
 def _scrub(card: dict) -> dict:
     out = {k: v for k, v in card.items() if k not in HIDE}
+    out.update(RETIRED_FIELDS, due_in_days=None, overdue=False)
     if isinstance(out.get("variations"), list):
         out["variations"] = [{k: x for k, x in v.items() if k != "ad_id"} if isinstance(v, dict) else v for v in out["variations"]]      # the live Meta ad is internal
     out["history"] = [{**e, "actor": "api" if str(e.get("actor") or "").startswith("key:") else e.get("actor")} for e in card.get("history", []) if e.get("kind") not in ("ad_linked", "ad_unlinked")]      # which live ads are linked is internal

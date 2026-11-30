@@ -4,7 +4,7 @@
 import { h } from '../util.js';
 import { api } from '../api.js';
 import { assignmentPanel } from './priorities_panel.js';
-import { STATUSES, STATUS_LABEL, statusOf, md, weekLabel, ticketTitle, richLines, variationList, previewOf, adCount, mediaOf, conceptName, factsEl, productName, formatLabel, dueInfo, nextActions, eventLine, launchedSummary, liveAdText, link, resultText, mondayOf, addDays, today, askDialog } from './production_common.js';
+import { STATUSES, STATUS_LABEL, statusOf, md, weekLabel, ticketTitle, richLines, variationList, previewOf, adCount, mediaOf, conceptName, factsEl, productName, formatLabel, nextActions, eventLine, launchedSummary, liveAdText, link, resultText, mondayOf, addDays, today, askDialog } from './production_common.js';
 
 const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
 
@@ -43,7 +43,6 @@ export function openDrawer({ id, tab = 'details', ops, getCard, onClose, signal 
   function drawHead(r) {
     const status = statusOf(r);
     const idx = STATUSES.findIndex(([k]) => k === status);
-    const due = dueInfo(r);
     head.replaceChildren(
       h('div', { class: 'prod-drawer-titlerow' },
         h('h2', { id: 'prod-drawer-title', 'data-testid': 'prod-drawer-title' }, conceptName(r)),
@@ -54,8 +53,7 @@ export function openDrawer({ id, tab = 'details', ops, getCard, onClose, signal 
         : h('ol', { class: 'prod-stepper', 'data-testid': 'prod-drawer-stepper', 'aria-label': 'Status' }, STATUSES.map(([k, l], i) => h('li', { class: 'prod-step' + (i < idx ? ' prod-step-done' : '') + (i === idx ? ' prod-step-now' : ''), 'data-status': k, 'aria-current': i === idx ? 'step' : null, 'data-testid': 'prod-drawer-step' }, h('span', { class: 'prod-step-dot' }), h('span', { class: 'prod-step-label' }, l)))),
       h('div', { class: 'prod-drawer-meta' },
         h('span', { class: 'prod-pill prod-ps-' + status, 'data-testid': 'prod-drawer-status' }, STATUS_LABEL[status] || status),
-        mediaOf(r) ? h('span', { class: 'prod-chip prod-chip-media', 'data-testid': 'prod-drawer-media' }, mediaOf(r)) : null,
-        due ? h('span', { class: 'prod-chip prod-chip-due' + (due.tone ? ' prod-due-' + due.tone : ''), 'data-testid': 'prod-drawer-due-chip' }, due.text) : null),
+        mediaOf(r) ? h('span', { class: 'prod-chip prod-chip-media', 'data-testid': 'prod-drawer-media' }, mediaOf(r)) : null),
       h('div', { class: 'prod-drawer-actions', 'data-testid': 'prod-drawer-actions' }, nextActions(r).map((a) => h('button', { type: 'button', class: 'btn' + (a.primary ? ' primary' : ''), 'data-testid': 'prod-drawer-action-' + a.key, onclick: () => act(r, a) }, a.label))),
       msg);
   }
@@ -91,8 +89,6 @@ export function openDrawer({ id, tab = 'details', ops, getCard, onClose, signal 
     const media = mk('prod-drawer-media', h('select', { class: 'pri-name' }, [['', 'Not chosen'], ['video', 'Video'], ['image', 'Image']].map(([v, l]) => h('option', { value: v, selected: (r.media_type || '') === v }, l))));
     const vendor = mk('prod-drawer-vendor', h('select', { class: 'pri-name' }, ops.vendors().map((v) => h('option', { value: v, selected: v === r.vendor }, v))));
     const week = mk('prod-drawer-week', h('select', { class: 'pri-name' }, weeks.map((w) => h('option', { value: w, selected: w === r.for_week }, weekLabel(w)))));
-    const dueIn = mk('prod-drawer-due', h('input', { type: 'date', class: 'pri-name', value: r.due_date || '', 'aria-label': 'Due date' }));
-    const dueRow = h('div', { class: 'prod-date-row' }, dueIn, h('button', { type: 'button', class: 'btn prod-small', 'data-testid': 'prod-drawer-due-clear', 'aria-label': 'Clear the due date', onclick: () => { dueIn.value = ''; dirty = true; dueIn.focus(); } }, 'Clear'));
     const prio = mk('prod-drawer-priority', h('select', { class: 'pri-name' }, [['normal', 'Normal'], ['high', 'High']].map(([v, l]) => h('option', { value: v, selected: (r.priority || 'normal') === v }, l))));
     const fmt = mk('prod-drawer-format', h('select', { class: 'pri-name' }, h('option', { value: '', selected: !r.format_code }, 'No format chosen'), fmts.map((f) => h('option', { value: f.code, selected: f.code === r.format_code }, formatLabel(f)))));
     const brief = mk('prod-drawer-brief', h('input', { type: 'text', class: 'pri-name', placeholder: 'https://', value: r.brief_url || '', maxlength: '2000' }));
@@ -105,7 +101,6 @@ export function openDrawer({ id, tab = 'details', ops, getCard, onClose, signal 
       if ((media.value || null) !== (r.media_type || null)) body.media_type = media.value || null;
       if (vendor.value !== r.vendor) body.vendor = vendor.value;
       if (week.value !== r.for_week) body.for_week = week.value;
-      if ((dueIn.value || null) !== (r.due_date || null)) body.due_date = dueIn.value || null;
       if (prio.value !== (r.priority || 'normal')) body.priority = prio.value;
       if ((fmt.value || null) !== (r.format_code || null)) body.format_code = fmt.value || null;
       if ((brief.value.trim() || null) !== (r.brief_url || null)) body.brief_url = brief.value.trim() || null;
@@ -161,7 +156,7 @@ export function openDrawer({ id, tab = 'details', ops, getCard, onClose, signal 
       preview, adCopy(r), liveAds(r), noteView,
       fieldInput('Concept name', cname), fieldInput('New vs Iteration', kind), fieldInput('Image or video', media),
       h('dl', { class: 'prod-about', 'data-testid': 'prod-about' }, [['Vendor', r.vendor], ['Week of', weekLabel(r.for_week).replace('Week of ', '')], ['ICP', r.icp], ['Pain point', r.pain_point], ['Market Cluster', r.cluster], ['Line', r.line_code]].filter(([, v]) => v).map(([k, v]) => h('div', { class: 'prod-fact' }, h('dt', null, k + ':'), h('dd', null, v)))),
-      fieldInput('Vendor', vendor), fieldInput('Week of', week), fieldInput('Due date', dueRow, 'The vendor sees this date. Clear it for no due date.'), fieldInput('Priority', prio), fieldInput('Format', fmt),
+      fieldInput('Vendor', vendor), fieldInput('Week of', week), fieldInput('Priority', prio), fieldInput('Format', fmt),
       urlField('Brief link', brief), urlField('Creative link', creative), fieldInput('Note', note),
       r.vendor_note ? h('div', { class: 'prod-field' }, h('span', { class: 'pri-k' }, 'Vendor note'), h('p', { class: 'prod-drawer-vnote', 'data-testid': 'prod-drawer-vnote' }, r.vendor_note)) : null,
       ads.length || resText ? h('div', { class: 'prod-field' }, h('span', { class: 'pri-k' }, 'Ads'), h('p', { class: 'prod-drawer-vnote' }, [ads.join(', '), resText].filter(Boolean).join('. '))) : null,

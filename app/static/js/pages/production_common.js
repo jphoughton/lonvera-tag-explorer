@@ -136,17 +136,6 @@ export function link(url, text, attrs) {
 }
 export const short = (u) => { try { const x = new URL(u); return (x.host + x.pathname).replace(/\/$/, '').slice(0, 38) + ((x.host + x.pathname).length > 38 ? '…' : ''); } catch (e) { return u; } };
 
-// "Due 11/14", "Overdue 2 days", "Due today", "Due tomorrow": text plus a tone for the chip colour ('bad' overdue, 'warn' within 2 days, '' otherwise). Launched cards show no due chip.
-export function dueInfo(r) {
-  if (!r.due_date || statusOf(r) === 'launched') return null;
-  const n = isNum(r.due_in_days) ? r.due_in_days : null;
-  let text = 'Due ' + md(r.due_date);
-  if (n !== null && n < 0) text = n === -1 ? 'Overdue 1 day' : `Overdue ${-n} days`;
-  else if (n === 0) text = 'Due today';
-  else if (n === 1) text = 'Due tomorrow';
-  const tone = r.overdue || (n !== null && n < 0) ? 'bad' : (n !== null && n <= 2 ? 'warn' : '');
-  return { text, tone };
-}
 
 // One small modal: optional note, fields [{key, label, type: 'text'|'select'|'textarea', value, options: [[value, label]], placeholder, required}], resolves {key: value} or null. No fields = a plain confirm.
 export function askDialog({ title, note = null, fields = [], okLabel = 'Save', danger = false }) {
@@ -207,7 +196,7 @@ export function nextActions(r) {
 
 // History of an assignment: "11/10 2:14 PM  Josh: Brief sent to Creative delivered". Who did it comes from the sign-in name; a vendor link page shows as "Madre (vendor link)"; older rows have no name.
 const EVENT_TEXT = { tagged: 'Tags added from the brief', assigned: 'Assigned to production', brief_added: 'Brief link added', brief_removed: 'Brief link removed', creative_added: 'Creative link added', creative_removed: 'Creative link removed', ready: 'Marked ready to launch', ready_cleared: 'Ready to launch removed',
-  launched: 'Marked launched', status_changed: 'Status changed', due_changed: 'Due date changed', comment_added: 'Comment added', priority_changed: 'Priority changed', capacity_changed: 'Weekly capacity changed', launched_cleared: 'Launched removed', dropped: 'Dropped', restored: 'Restored', vendor: 'Vendor changed', tagged: 'Tags added by the system', week: 'Week changed', format: 'Format changed', ad_linked: 'Launched ad linked', ad_unlinked: 'Launched ad removed', copy_changed: 'Ad copy changed' };
+  launched: 'Marked launched', status_changed: 'Status changed', comment_added: 'Comment added', priority_changed: 'Priority changed', capacity_changed: 'Weekly capacity changed', launched_cleared: 'Launched removed', dropped: 'Dropped', restored: 'Restored', vendor: 'Vendor changed', tagged: 'Tags added by the system', week: 'Week changed', format: 'Format changed', ad_linked: 'Launched ad linked', ad_unlinked: 'Launched ad removed', copy_changed: 'Ad copy changed' };
 const actorName = (a) => (!a ? 'Not recorded' : a.startsWith('vendor:') ? a.slice(7) + ' (vendor link)' : a);
 const whenText = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
 export function eventLine(e) {

@@ -1,5 +1,5 @@
 """Mock of the Production board API (spec: production_board_spec.md) for tests/ui/mock_server.py, in memory, on top of the assignments held by mock_priorities_assign.py:
-status / due date / priority / position / comment count on every assignment, POST .../move, GET and POST .../comments, GET /board, GET and PUT /vendor-capacity, and the extra PATCH fields.
+status / priority / position / comment count on every assignment, POST .../move, GET and POST .../comments, GET /board, GET and PUT /vendor-capacity, and the extra PATCH fields.
 Same request and response shapes as the contract: /move returns {card, column:{status, ids}}; rejections are 400 {"error": plain English}. POST /__test/board/seed adds a richer set of cards (ids 5-11)."""
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ ORDER = ["assigned", "brief_sent", "in_production", "in_review", "ready", "launc
 LABEL = {"assigned": "Assigned", "brief_sent": "Brief sent", "in_production": "In production", "in_review": "In review", "ready": "Ready to launch", "launched": "Launched"}
 STAGE_OF_STATUS = {"assigned": "assigned", "brief_sent": "brief_sent", "in_production": "brief_sent", "in_review": "creative_in", "ready": "ready", "launched": "launched"}
 STATUS_OF_STAGE = {"assigned": "assigned", "brief_sent": "brief_sent", "creative_in": "in_review", "ready": "ready", "launched": "launched"}
-NEW_FIELDS = ("status", "due_date", "priority", "position", "comment")
+NEW_FIELDS = ("status", "priority", "position", "comment")
 
 
 class Refuse(Exception):
@@ -24,8 +24,6 @@ def _now():
     return dt.datetime.now(dt.timezone.utc).isoformat()
 
 
-def _friday(week_iso):
-    return (dt.date.fromisoformat(week_iso) + dt.timedelta(days=4)).isoformat()
 
 
 def ensure(r):
@@ -34,7 +32,6 @@ def ensure(r):
         return
     r["_ensured"] = True
     r.setdefault("_status", None)
-    r.setdefault("due_date", _friday(r["for_week"].isoformat() if hasattr(r["for_week"], "isoformat") else r["for_week"]))
     r.setdefault("priority", "normal")
     r.setdefault("position", float(r["id"]))
     r.setdefault("comments", [])
@@ -54,9 +51,7 @@ def status_of(H, r):
 def decorate(H, r, out):
     ensure(r)
     s = status_of(H, r)
-    due = r.get("due_date")
-    n = (dt.date.fromisoformat(due) - dt.date.today()).days if due and s not in ("launched", "dropped") else None
-    out.update(status=s, status_label=LABEL.get(s, s), due_date=due, due_in_days=n, overdue=bool(n is not None and n < 0), priority=r["priority"], position=r["position"],
+    out.update(status=s, status_label=LABEL.get(s, s), priority=r["priority"], position=r["position"],
                comment_count=len(r["comments"]), status_changed_at=r["status_changed_at"])
     if r.get("_status") and s in STAGE_OF_STATUS:
         out["stage"] = STAGE_OF_STATUS[s]
@@ -110,22 +105,12 @@ def check_move(H, r, to, comment):
 
 
 def patch_extra(H, r, f):
-    """The new PATCH fields: status (same rules as /move), due_date, priority, position, comment (recorded with the move)."""
+    """The new PATCH fields: status (same rules as /move), priority, position, comment (recorded with the move)."""
     if "status" in f:
         check_move(H, r, f["status"], f.get("comment"))
         set_status(H, r, f["status"], f.get("comment"))
     elif f.get("comment"):
         add_comment(H, r, f["comment"], "app", "Josh")
-    if "due_date" in f:
-        v = f["due_date"]
-        if v is not None:
-            try:
-                dt.date.fromisoformat(v)
-            except (TypeError, ValueError):
-                raise Refuse("due_date must look like 2026-11-14.")
-        if v != r.get("due_date"):
-            _event(H, r, "due_changed", f"{r.get('due_date')} to {v}")
-        r["due_date"] = v
     if "priority" in f:
         if f["priority"] not in ("normal", "high"):
             raise Refuse("priority must be normal or high.")
@@ -415,33 +400,26 @@ def register(app, deps):
         mon = H["pa"].monday_of(dt.date.today())
         today = dt.date.today()
         base = {k: v for k, v in S["rows"][1].items()}
-        spec = [  # id, vendor, week offset, product, pain point, status, due offset, priority, format, creative, brief
-            (5, "Madre", 0, "vita-bull", "Energy Crash", "in_production", -2, "high", "F1", None, None),
-            (6, "Victoria", 0, "beef-liver", "Brain Fog", "in_production", 1, "normal", None, "https://drive.google.com/file/d/6/view", None),
-            (7, "Victoria", 0, "boneflex", "Knee Pain", "in_review", 5, "normal", "F2", "https://drive.google.com/file/d/7/view", "https://docs.google.com/document/d/7"),
-            (8, "Madre", 0, "boneflex", "Morning Stiffness", "brief_sent", 9, "normal", None, None, "https://docs.google.com/document/d/8"),
-            (9, "TrybeDCShop", 7, "vita-bull", "Low Drive", "assigned", 12, "normal", None, None, None),
-            (10, "Victoria", 0, "vita-bull", "Belly Fat", "ready", 3, "normal", "F3", "https://drive.google.com/file/d/10/view", None),
-            (11, "Madre", -14, "vita-bull", "Old Winner", "launched", None, "normal", None, "https://drive.google.com/file/d/11/view", None),
+        spec = [  # id, vendor, week offset, product, pain point, status, priority, format, creative, brief
+            (5, "Madre", 0, "vita-bull", "Energy Crash", "in_production", "high", "F1", None, None),
+            (6, "Victoria", 0, "beef-liver", "Brain Fog", "in_production", "normal", None, "https://drive.google.com/file/d/6/view", None),
+            (7, "Victoria", 0, "boneflex", "Knee Pain", "in_review", "normal", "F2", "https://drive.google.com/file/d/7/view", "https://docs.google.com/document/d/7"),
+            (8, "Madre", 0, "boneflex", "Morning Stiffness", "brief_sent", "normal", None, None, "https://docs.google.com/document/d/8"),
+            (9, "TrybeDCShop", 7, "vita-bull", "Low Drive", "assigned", "normal", None, None, None),
+            (10, "Victoria", 0, "vita-bull", "Belly Fat", "ready", "normal", "F3", "https://drive.google.com/file/d/10/view", None),
+            (11, "Madre", -14, "vita-bull", "Old Winner", "launched", "normal", None, "https://drive.google.com/file/d/11/view", None),
         ]
-        for i, v, wo, prod, pain, status, due, prio, fc, cu, bu in spec:
+        for i, v, wo, prod, pain, status, prio, fc, cu, bu in spec:
             r = {**base, "id": i, "vendor": v, "for_week": mon + dt.timedelta(days=wo), "product": prod, "pain_point": pain, "cluster": "Seed cluster", "icp": "Seed persona", "format_code": fc, "creative_url": cu, "brief_url": bu,
                  "tracker_concept_ids": [], "_suggested": [], "ready_at": None, "launched_at": None, "dropped_at": None, "note": "", "vendor_note": "", "concept_key": f"seed-{i}", "text_key": f"seed-{i}", "story": ""}
             r.pop("_ensured", None)
             S["rows"][i] = r
             ensure(r)
             r["_status"] = status
-            r["due_date"] = (today + dt.timedelta(days=due)).isoformat() if due is not None else None
             r["priority"] = prio
             r["position"] = float(i)
             r["status_changed_at"] = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=30 if i == 11 else 1)).isoformat()
             S["events"][i] = [{"at": _now(), "actor": "josh", "kind": "assigned", "stage_before": None, "stage_after": "assigned", "status_before": None, "status_after": "assigned", "detail": f"{v}, week of {r['for_week'].isoformat()}"}]
-        for i in (1, 2, 3):                                  # base rows default to the Friday of their week: on a Saturday / Sunday that is already past, which made them 'overdue' and broke the one-overdue-card assertions
-            if i in S["rows"]:
-                r = S["rows"][i]
-                ensure(r)
-                if r["due_date"] < today.isoformat():
-                    r["due_date"] = (today + dt.timedelta(days=10)).isoformat()
         S["seq"] = max(S["seq"], 11)
         r = S["rows"][7]
         r["comments"] = [{"id": 1, "author_kind": "vendor", "author_name": "Victoria", "body": "First cut is in the folder.", "created_at": _now()}, {"id": 2, "author_kind": "app", "author_name": "Josh", "body": "Looks good, checking the hook.", "created_at": _now()}]

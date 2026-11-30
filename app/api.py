@@ -775,7 +775,7 @@ def priorities_assignment_detail(aid: int):
 
 @bp.post("/api/priorities/tickets")
 def priorities_ticket_create():
-    """Add a ticket right from the Production board: {concept_name, product, vendor, for_week?, cluster?, icp?, pain_point?, concept_kind?, format_code?, brief_url?, note?, due_date?, status?} -> the new card
+    """Add a ticket right from the Production board: {concept_name, product, vendor, for_week?, cluster?, icp?, pain_point?, concept_kind?, format_code?, brief_url?, note?, status?} -> the new card
     (201). Signed-in users only, same limits as Assign to vendor. See app/priorities_assign.py (create_ticket)."""
     if g.get("api_key_scope") in ak.PARTNER_SCOPES:
         blocked = _partner_guard()

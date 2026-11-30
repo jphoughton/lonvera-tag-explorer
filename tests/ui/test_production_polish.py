@@ -1,5 +1,5 @@
 """Polish round of the Production board (2026-11-12): calm cards with a "..." menu, one slim Team row, one Stage pill and short link labels in the List, phone column chips, Plan with a collapsed
-'nothing planned' group and a Saved cue, a tighter vendor page and a Clear button on the due date. Same mocks and seed as test_production_board.py (see its docstring for the card ids)."""
+'nothing planned' group and a Saved cue, a tighter vendor page. Same mocks and seed as test_production_board.py (see its docstring for the card ids)."""
 import json
 
 import pytest
@@ -173,20 +173,6 @@ def test_vendor_page_brief_is_a_text_link_details_is_small_and_comments_open_in_
     assert t.locator("[data-testid=prod-v-comment-input]").is_visible()
     sizes = page.evaluate("() => [...document.querySelectorAll('.prod-vendor input, .prod-vendor textarea')].filter(e => e.offsetParent).map(e => parseFloat(getComputedStyle(e).fontSize))")
     assert min(sizes) >= 16
-
-
-# ---- 7. dates
-def test_due_date_has_a_visible_label_and_a_clear_button(page):
-    goto(page, "?card=7")
-    page.wait_for_selector("[data-testid=prod-drawer-details]")
-    due = page.locator("[data-testid=prod-drawer-due]")
-    assert due.get_attribute("type") == "date" and due.input_value() != ""
-    assert "Due date" in page.locator("label.prod-field:has([data-testid=prod-drawer-due]) .pri-k").text_content()
-    with page.expect_request(lambda r: r.method == "PATCH" and "/assignments/7" in r.url) as ri:
-        page.click("[data-testid=prod-drawer-due-clear]")
-        assert due.input_value() == ""
-        page.click("[data-testid=prod-drawer-save]")
-    assert json.loads(ri.value.post_data) == {"due_date": None}
 
 
 # ---- the "..." popover never clipped
