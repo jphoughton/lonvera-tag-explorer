@@ -7,7 +7,7 @@ import re
 from flask import Blueprint, Response, current_app, g, jsonify, request, send_file
 from werkzeug.datastructures import MultiDict
 
-from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, queries as q, scale_views as sv, trends as trn
+from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, funnel as fnl, queries as q, scale_views as sv, trends as trn
 
 bp = Blueprint("api", __name__)
 
@@ -86,6 +86,15 @@ def no_attribution_products():
     w = noattr.parse(request.args, ameta)
     info = noattr.window_info(w, ameta)
     return jsonify({**noattr.products(conn, ameta, w), "window": info, "window_info": info, "compare_info": None})
+
+
+@bp.get("/api/funnel")
+def funnel():
+    """Meta funnel by month of the year, month to date, last 7 and last 3 days (account=all|main); see app/funnel.py."""
+    account = request.args.get("account", "all")
+    if account not in fnl.ACCOUNTS:
+        raise q.ApiError("account must be all or main")
+    return jsonify(fnl.payload(db.get_conn(), account))
 
 
 @bp.get("/api/products")

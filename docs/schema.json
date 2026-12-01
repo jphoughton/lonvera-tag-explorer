@@ -30703,6 +30703,93 @@
    ]
   },
   {
+   "name": "public.funnel_daily",
+   "schema": "public",
+   "relation": "funnel_daily",
+   "kind": "table",
+   "group": "meta",
+   "purpose": "Funnel view (/funnel): per day and Meta ad account from 2026-01-01, Meta's account-level spend, impressions, link clicks, landing page views and adds to cart beside Upstack's ad platform feed new-customer purchases and revenue.",
+   "grain": "one row per (day, account)",
+   "primary_key": [
+    "day",
+    "account"
+   ],
+   "foreign_keys": [],
+   "source": "etl.funnel_daily: Graph account insights (time_increment=1) + Upstack /api/query-channel-details (channel.new_customer_purchases, channel.new_customer_purchases_value)",
+   "refresh": "nightly in the etl service (non-fatal step; etl_runs job funnel_daily): trailing 35 days replaced; any gap since 2026-01-01 is refilled",
+   "coverage": "2026-01-01 through yesterday",
+   "caveats": [
+    "nc_purchases / nc_revenue are the ad platform feed basis, NOT the any-click 30-day upstack_new_customers of meta_ad_daily: the two differ a lot in older months and must not be mixed.",
+    "add_to_carts is Meta-reported and includes returning customers, so nc_purchases / add_to_carts and spend / nc_purchases cross two bases.",
+    "Meta days are each ad account's own calendar day (Main = Los Angeles, BackUp = New York); feed days are Pacific. NULL is not zero."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "day",
+     "type": "date",
+     "nullable": false,
+     "description": "Calendar day."
+    },
+    {
+     "name": "account",
+     "type": "text",
+     "nullable": false,
+     "description": "'Lonvera Main' | 'Lonvera BackUp'."
+    },
+    {
+     "name": "spend",
+     "type": "numeric(18,2)",
+     "nullable": false,
+     "description": "Meta spend, dollars."
+    },
+    {
+     "name": "impressions",
+     "type": "numeric(18,0)",
+     "nullable": false,
+     "description": "Meta impressions."
+    },
+    {
+     "name": "link_clicks",
+     "type": "numeric(18,0)",
+     "nullable": false,
+     "description": "Meta link clicks."
+    },
+    {
+     "name": "landing_page_views",
+     "type": "numeric(18,0)",
+     "nullable": false,
+     "description": "Meta landing page views."
+    },
+    {
+     "name": "add_to_carts",
+     "type": "numeric(18,0)",
+     "nullable": false,
+     "description": "Meta adds to cart."
+    },
+    {
+     "name": "nc_purchases",
+     "type": "numeric(18,2)",
+     "nullable": true,
+     "description": "Upstack ad platform feed new-customer purchases; NULL = the feed did not cover the day."
+    },
+    {
+     "name": "nc_revenue",
+     "type": "numeric(18,2)",
+     "nullable": true,
+     "description": "Their purchase value, dollars; NULL = not covered."
+    },
+    {
+     "name": "loaded_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the row was last written."
+    }
+   ],
+   "examples": []
+  },
+  {
    "name": "public.meta_ad_pages",
    "schema": "public",
    "relation": "meta_ad_pages",

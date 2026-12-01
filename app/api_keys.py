@@ -50,6 +50,8 @@ PARTNER_READ_BLOCKED = frozenset({
     "/api/madre-review", "/api/madre-review/video", "/api/trends/plan", "/api/inventory/history", "/api/daily-story", "/api/source/tieout", "/api/status",
     # actual new-customer revenue by product (finance facts)
     "/api/no-attribution/products",
+    # the funnel carries actual new-customer revenue and spend by month (finance facts)
+    "/api/funnel",
     # Amazon (fees, settlement, profit, ads cost), email and SMS revenue
     "/api/amazon/ad-search-terms", "/api/amazon/ad-search-terms/matches", "/api/amazon/campaign-trend", "/api/amazon/campaigns", "/api/amazon/fees", "/api/amazon/keywords", "/api/amazon/negatives",
     "/api/amazon/overview", "/api/amazon/products", "/api/amazon/search-terms", "/api/amazon/search-terms/history", "/api/amazon/trend",
