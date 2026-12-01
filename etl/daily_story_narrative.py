@@ -19,13 +19,14 @@ object of facts computed from the database. Use ONLY those facts: never invent a
 
 Rules (non-negotiable):
 - Output JSON only: {{"headline": "<one sentence>", "story": "<the story>", "confidence": {{"<claim>": "<label>"}}}}. The story is at most {MAX_WORDS} words in total counting every word of every line: aim for 120 to 150 and count before you answer.
-- Length budget (hard): the TLDR line at most 25 words; at most 5 further lines of at most 22 words each; the final "Cannot see:" line at most 15 words. Choose the 5 most informative lines; leave the rest out.
-- The story starts with a line "TLDR: ..." (one sentence, the answer), then 3 to 6 short lines, then a final line "Cannot see: ..." naming what the database cannot show (use the facts' cannot_see list).
+- Length budget (hard): the TLDR line at most 25 words; at most 4 further lines of at most 20 words each; the final "Cannot see:" line at most 15 words. Choose the 4 most informative lines; leave the rest out.
+- Write plain English for a busy owner, one idea per line. Never use the words decomposition, ledger, cut, mix effect, rate effect, ad-attributed, z or z score (say "inside" or "outside the normal day-to-day swing").
+- Give the effect of a funnel step ONLY in NC ROAS points, taken from effect_on_nc_roas (for example "fewer adds to cart took 0.19 off" or "cheaper impressions added 0.14"). Never quote percentage points or shares of the move. These match the bar chart under the story.
+- The story starts with a line "TLDR: ..." (one sentence, the answer), then 2 to 4 short lines, then a final line "Cannot see: ..." naming what the database cannot show (use the facts' cannot_see list).
 - The headline return is New-customer return on ad spend (NC ROAS) = actual new-customer revenue / (Meta + Google spend). The ad-attributed ROAS in the cuts is only a way to compare ads, products and structures, never the day's headline. Meta-reported ROAS is a side data point.
 - Name the basis of every figure. Spell out every acronym on first use (new customer (NC), return on ad spend (ROAS), cost per 1,000 impressions (CPM), click-through rate (CTR), cost per link click (CPLC), average order value (AOV), ideal customer profile (ICP), target ROAS (tROAS)).
 - Compare with the same-weekday baseline in the facts. Say whether the move is inside normal noise (|z| under 2) or outside it. Use "consistent with", never "caused" or "because", unless the facts contain a clean like-for-like control (they do not).
-- Explain the move with the decomposition terms (exact arithmetic), then the mix-versus-rate split (spend moving between segments versus per-dollar change), then the changes in the ledger that line up in time, then email, Google, Amazon and creative only when they moved. For a change, name the test that would settle it.
-- Include the key funnel numbers that moved (CPM, CTR, CPLC, conversion rate, AOV, cost per new customer).
+- Lead with the two or three funnel steps with the largest effect_on_nc_roas, each with its before and after value. Then spend, new customers and cost per new customer if they moved. Then at most one line on a change that happened at the same time (in spend, ads, email, Google or Amazon), worded "consistent with", with the test that would settle it.
 - Never describe audience quality, intent, fatigue, creative quality, saturation or any mechanism the facts do not state, and never conclude that something is ruled out or "does not explain" a move because a number went the other way. Name only changes that are in the ledger or the cuts. Never write caused, because, due to, drove, driven by, led to or explains.
 - Plain prose and short lines. No em dashes. No compliance or policy commentary. No advice.
 - Every number must appear in the facts (rounding is fine). Do not compute new numbers."""
@@ -110,6 +111,9 @@ def build_pool(facts: dict) -> dict[int, set]:
 CAUSAL = re.compile(r"\b(caused|causes|because|due to|drove|driven by|led to|resulted from|thanks to|explain(s|ed)?|low-intent|intent|fatigue|saturat\w*)\b", re.I)
 
 
+JARGON = re.compile(r"\b(decomposition|ledger|ad-attributed cut|mix effect|rate effect|percentage points|z[ -]score)\b", re.I)
+
+
 def word_count(text: str) -> int:
     return len(re.findall(r"\S+", text))
 
@@ -149,7 +153,7 @@ def condense(f: dict) -> dict:
     dec = f.get("decomposition")
     out = {"day": f["day"], "weekday": f["weekday"], "headline_definition": "NC ROAS = actual new-customer revenue / (Meta + Google spend)", "metrics": met,
            "decomposition": None if not dec else {"day": dec["day"], "baseline_pooled_same_weekday": dec["base"],
-                                                 "pct_change_total": dec["pct_change"] * 100, "terms": [{"label": t["label"], "day": t["day"], "base": t["base"], "effect_percentage_points": t["pct_points"] * 100} for t in dec["terms"]]},
+                                                 "pct_change_total": dec["pct_change"] * 100, "terms": [{"label": t["label"], "day": t["day"], "base": t["base"], "effect_on_nc_roas": t["pct_points"] * dec["base"]} for t in dec["terms"]]},
            "control": f.get("control"), "anomalies": f.get("anomalies", [])[:6], "cannot_see": f.get("cannot_see", [])}
     mr = {}
     for cut, t in (f.get("cuts") or {}).items():
@@ -185,14 +189,14 @@ def _round(o):
 
 # ------------------------------------------------------------------------------------------------------------------------------------ template
 
-def _driver_phrase(t):
-    """'lower CPM +18.7 points': the direction of the underlying metric, then what it did to NC ROAS (percentage points of the total move)."""
-    d = t["pct_points"] * 100
+def _driver_phrase(t, base):
+    """'lower CPM +0.13': the direction of the underlying metric, then the NC ROAS points it added or took away (the units of the page's bar chart)."""
+    d = t["pct_points"] * base
     up = t["day"] > t["base"] if t["name"] != "spend_mix" else t["day"] > t["base"]
     word = {"aov": "average order value (AOV)", "spend_mix": "Meta share of total spend", "cpm": "cost per 1,000 impressions (CPM)", "ctr": "link click-through rate (CTR)",
             "c2lpv": "link click to landing page view rate", "lpv2atc": "landing page view to add to cart rate", "atc2nc": "add to cart to new customer rate",
             "atc2ic": "add to cart to initiated checkout rate", "ic2nc": "initiated checkout to new customer rate"}[t["name"]]
-    return f"{'higher' if up else 'lower'} {word} {d:+.1f} points"
+    return f"{'higher' if up else 'lower'} {word} {d:+.2f}"
 
 
 def _short_cannot(items: list[str], n: int = 3) -> list[str]:
@@ -229,7 +233,7 @@ def template(f: dict) -> dict:
     dec = f.get("decomposition")
     if dec:
         top = sorted(dec["terms"], key=lambda t: -abs(t["pct_points"]))[:3]
-        lines.append("Drivers (exact arithmetic): " + "; ".join(_driver_phrase(t) for t in top) + ".")
+        lines.append("Biggest steps, in NC ROAS points: " + "; ".join(_driver_phrase(t, dec["base"]) for t in top) + ".")
     t = (f.get("cuts") or {}).get("structure")
     if t and t.get("mix_rate"):
         mr = t["mix_rate"]
@@ -332,11 +336,15 @@ def generate(facts: dict, caller=None, *, template_fn=None, condense_fn=None, sy
             if word_count(o["story"]) > MAX_WORDS:
                 err = f"the story had {word_count(o['story'])} words, the limit is {MAX_WORDS}: cut at least {word_count(o['story']) - 140} words (drop the least important line) and stay under 150"
                 continue
+            jm = JARGON.search(o["headline"] + "\n" + o["story"])
+            if jm:
+                err = f"the word {jm.group(0)!r} is jargon: say it in plain English"
+                continue
             cm = CAUSAL.search(o["headline"] + "\n" + o["story"])
             if cm:
                 err = f"the word {cm.group(0)!r} claims a cause or a mechanism the facts do not support; use 'consistent with'"
                 continue
-            ok, bad = validate(o["headline"] + "\n" + o["story"], facts)
+            ok, bad = validate(o["headline"] + "\n" + o["story"], {"facts": facts, "shown": json.loads(user)})
             if not ok:
                 err = "these numbers are not in the facts: " + ", ".join(bad[:8])
                 continue
