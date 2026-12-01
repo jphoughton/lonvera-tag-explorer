@@ -20,7 +20,7 @@ def test_month_chunks():
 def test_build_places_campaigns_by_account_and_never_zero_fills_an_uncovered_day():
     meta = {(D(2026, 11, 1), "Lonvera Main"): [1000.0, 10, 5, 4, 2], (D(2026, 11, 2), "Lonvera Main"): [900.0, 10, 5, 4, 2]}
     feed = [feed_row(D(2026, 11, 1), "a", 3, 200.5), feed_row(D(2026, 11, 1), "a", 1, 50), feed_row(D(2026, 11, 1), "zzz", 7, 70)]
-    rows, stats = J.build(meta, {"a": "Lonvera Main"}, feed, D(2026, 11, 1), D(2026, 11, 2))
+    rows, stats = J.build(meta, {"a": ("Lonvera Main", "vita-bull")}, feed, D(2026, 11, 1), D(2026, 11, 2))
     got = {(r[0], r[1]): r for r in rows}
     assert len(rows) == 4
     assert got[(D(2026, 11, 1), "Lonvera Main")][7:] == (4.0, 250.5)
@@ -85,3 +85,51 @@ def test_target_is_the_best_finished_month():
     got = F.month_targets(frame, D(2026, 3, 20))
     assert [c["key"] for c in got] == ["2026-01", "2026-02"]               # the open month is never a target, however good it looks
     assert max(got, key=lambda c: c["m"]["nc_roas"])["key"] == "2026-02"
+
+
+def test_campaign_names_place_one_product_or_mixed():
+    for name, want in (("VitaBull_WW_Scaling_CostCaps_CBO - Relaunch", "vita-bull"), ("Vital Bull TOF", "vita-bull"), ("BeefLiver_WW_Scaling_tROAS_CBO_7DC", "beef-liver"),
+                       ("Beef Liver Testing", "beef-liver"), ("BoneFlex_WW_Scaling_CostCaps_CBO_1DC", "boneflex"), ("Boneflex SCALE (WW) - 7DC", "boneflex"),
+                       ("All_WW_Testing_CostCaps_ABO_1DC", "mixed"), ("BM | TOF | Creative Testing", "mixed"), ("Beef Liver + Boneflex bundle", "mixed"), ("", "mixed")):
+        assert J.classify_product(name) == want, name
+
+
+def test_product_rows_cover_every_product_and_report_the_gap_from_the_account():
+    meta = {(D(2026, 11, 1), "Lonvera Main"): [1000.0, 10, 5, 4, 2]}
+    by_product = {(D(2026, 11, 1), "Lonvera Main", "vita-bull"): [600.0, 6, 3, 2, 1], (D(2026, 11, 1), "Lonvera Main", "mixed"): [399.0, 4, 2, 2, 1]}
+    campaigns = {"a": ("Lonvera Main", "vita-bull"), "b": ("Lonvera Main", "mixed")}
+    feed = [feed_row(D(2026, 11, 1), "a", 3, 200.0), feed_row(D(2026, 11, 1), "b", 1, 50.0), feed_row(D(2026, 11, 1), "zzz", 7, 70.0)]
+    rows, _ = J.build(meta, campaigns, feed, D(2026, 11, 1), D(2026, 11, 1))
+    assert [r[7] for r in rows if r[1] == "Lonvera Main"] == [4.0]
+    got, gap = J.build_products(by_product, campaigns, feed, rows)
+    assert len(got) == 2 * len(J.PRODUCTS) and gap == {"product_spend_gap": -1.0, "account_spend": 1000.0}
+    main = {r[2]: r for r in got if r[1] == "Lonvera Main"}
+    assert main["vita-bull"][8:] == (3.0, 200.0) and main["mixed"][8:] == (1.0, 50.0) and main["boneflex"][3:] == (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+
+def pcol(spend, ncp, ncv, imp=None):
+    imp = imp if imp is not None else spend * 20
+    frame = {D(2026, 11, 1): {"day": D(2026, 11, 1), "spend": spend, "impressions": imp, "link_clicks": imp * 0.02, "landing_page_views": imp * 0.016, "add_to_carts": imp * 0.002,
+                              "nc_purchases": ncp, "nc_revenue": ncv}}
+    return F.column(frame, "x", "product", "X", D(2026, 11, 1), D(2026, 11, 1))
+
+
+def test_bridge_adds_up_exactly_even_with_no_mixed_spend_in_the_target():
+    goal = {"vita-bull": pcol(300, 3, 240), "beef-liver": pcol(300, 4, 270), "boneflex": pcol(400, 5, 380), "mixed": pcol(0, 0, 0, imp=0)}
+    cur = {"vita-bull": pcol(400, 3, 260, imp=5000), "beef-liver": pcol(300, 3, 200), "boneflex": pcol(100, 1, 60), "mixed": pcol(350, 2, 170)}
+    b = F.bridge(cur, goal)
+    total = lambda cols: sum(c["m"]["nc_revenue"] for c in cols.values()) / sum(c["m"]["spend"] for c in cols.values())
+    assert abs(b["from"] - total(goal)) < 1e-12 and abs(b["to"] - total(cur)) < 1e-12
+    assert abs(b["mix"] + sum(w["points"] for w in b["within"]) + b["mixed"] - (b["to"] - b["from"])) < 1e-12
+    for w in b["within"]:
+        assert abs(sum(w["metrics"].values()) - w["points"]) < 1e-12
+    assert b["mixed"] < 0                                                  # the mixed campaigns earn less than the three products now, and there were none before
+
+
+def test_bridge_gives_a_product_with_no_target_spend_no_change_of_its_own():
+    goal = {"vita-bull": pcol(500, 5, 400), "beef-liver": pcol(500, 6, 450), "boneflex": pcol(0, 0, 0, imp=0), "mixed": pcol(0, 0, 0, imp=0)}
+    cur = {"vita-bull": pcol(500, 5, 400), "beef-liver": pcol(500, 6, 450), "boneflex": pcol(200, 1, 80), "mixed": pcol(0, 0, 0, imp=0)}
+    b = F.bridge(cur, goal)
+    bf = next(w for w in b["within"] if w["product"] == "boneflex")
+    assert bf["points"] == 0 and bf["metrics"] is None and abs(b["mix"] - (b["to"] - b["from"])) < 1e-12
+    assert F.bridge({**cur, "mixed": pcol(100, None, None)}, goal) is None   # a missing figure is never filled in
