@@ -41,21 +41,34 @@ def test_colour_scale_judges_direction_and_leaves_spend_and_part_periods_alone(p
     assert page.locator(".funnel-shaded").count() == 0
 
 
-def test_impact_rows_and_waterfall(page):
+def test_impact_is_measured_against_the_best_month(page):
     goto(page)
     assert page.locator("[data-testid=funnel-table] tr[data-driver]").count() == 7
-    assert "Compared with" not in page.locator("[data-testid=funnel-section]").inner_text()
-    expect(page.locator("[data-testid=funnel-table] tr[data-driver=change] td").nth(0)).to_have_text("–")   # January has nothing before it
-    assert page.locator("[data-testid=funnel-table] tr[data-driver] td.funnel-biggest[data-col=m02]").count() == 1
-    cell(page, "nc_roas", "m02").click()                                                             # clicking a period charts it
-    expect(page.locator("[data-testid=funnel-impact-period]")).to_have_value("m02")
+    # February has the best NC-ROAS in the made-up days, so it is the target: marked in its column, and every other column (January too) is measured against it
+    expect(page.locator("[data-testid=funnel-target]")).to_have_value("2026-02")
+    expect(page.locator("[data-testid=funnel-table] tr[data-driver=change] td[data-col=m02]")).to_have_text("Target")
+    assert "Against Feb 2026" in page.locator("[data-testid=funnel-table] tr.funnel-group").inner_text()
+    gap = lambda col: float(page.locator(f"[data-testid=funnel-table] tr[data-driver=change] td[data-col={col}]").inner_text().replace("\u2212", "-"))
+    roas = lambda col: float(cell(page, "nc_roas", col).inner_text())
+    for col in ("m01", "m10", "mtd", "last3"):
+        assert abs(gap(col) - (roas(col) - roas("m02"))) < 0.011, col
+    cell(page, "nc_roas", "m01").click()                                                             # clicking a period charts it
+    expect(page.locator("[data-testid=funnel-impact-period]")).to_have_value("m01")
     steps = [x.get_attribute("data-step") for x in page.locator("[data-testid=funnel-waterfall] .wf-col").all()]
     assert steps == ["from", "cpm", "ctr", "click_to_page_view", "atc_rate", "atc_to_purchase", "aov", "to"]
+    expect(page.locator("[data-testid=funnel-waterfall] [data-step=from] .wf-label")).to_have_text("Target: Feb 2026")
     vals = [float(x.replace("\u2212", "-")) for x in page.locator("[data-testid=funnel-waterfall] .wf-value").all_inner_texts()]
-    assert abs(vals[0] + sum(vals[1:-1]) - vals[-1]) < 0.005 * 8                                        # before + the six impacts = after (each rounded)
+    assert abs(vals[0] + sum(vals[1:-1]) - vals[-1]) < 0.005 * 8                                        # target + the six impacts = the period (each rounded)
     page.screenshot(path=str(SHOTS / "funnel_waterfall.png"), full_page=True)
-    page.locator("[data-testid=funnel-impact-period]").select_option("m01")
-    expect(page.locator("[data-testid=funnel-waterfall-none]")).to_be_visible()
+    cell(page, "nc_roas", "m02").click()
+    expect(page.locator("[data-testid=funnel-waterfall-none]")).to_contain_text("is the target period")
+
+
+def test_another_target_can_be_picked(page):
+    goto(page)
+    page.locator("[data-testid=funnel-target]").select_option("2026-04")
+    page.wait_for_function("() => location.search.includes('target=2026-04')")
+    expect(page.locator("[data-testid=funnel-table] tr[data-driver=change] td[data-col=m04]")).to_have_text("Target")
 
 
 def test_main_account_only_is_in_the_url(page):

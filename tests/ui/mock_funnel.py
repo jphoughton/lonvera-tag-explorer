@@ -52,4 +52,5 @@ def register(app, deps):
         if account not in F.ACCOUNTS:
             raise Bad("account must be all or main")
         end = request.args.get("end")
-        return jsonify(F.payload(FakeConn(), account, today=LAST + dt.timedelta(days=1), grain=request.args.get("grain", "month"), end=dt.date.fromisoformat(end) if end else None))
+        return jsonify(F.payload(FakeConn(), account, today=LAST + dt.timedelta(days=1), grain=request.args.get("grain", "month"), end=dt.date.fromisoformat(end) if end else None,
+                                 target=request.args.get("target")))

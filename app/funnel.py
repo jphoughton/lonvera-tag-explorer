@@ -68,33 +68,46 @@ def drivers(cur: dict, prev: dict, label: str) -> dict:
             "biggest": None if not terms else max(terms, key=lambda k: abs(terms[k]))}
 
 
+NO_DRIVERS = {"vs": None, "vs_from": None, "vs_to": None, "from_roas": None, "to_roas": None, "change": None, "terms": None, "biggest": None}
+
+
 def _month_end(a: dt.date) -> dt.date:
     return (a.replace(day=1) + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
 
 
 def _periods(grain: str, end: dt.date, latest: dt.date) -> list[tuple]:
-    """[(key, label, from, to, full_to, prev_from, prev_to, vs_label)] of the history columns. An open period is compared with the same days of the one before;
-    the open month is compared with the full month before, as the month columns are (month to date carries the same-days comparison)."""
+    """[(key, label, from, to, full_to)] of the history columns."""
     out = []
     if grain == "month":
         for mon in range(1, latest.month + 1):
             a = dt.date(latest.year, mon, 1)
-            pb = a - dt.timedelta(days=1)
-            out.append((f"m{mon:02d}", f"{MONTHS[mon - 1]} {latest.year}", a, min(latest, _month_end(a)), _month_end(a), pb.replace(day=1), pb, f"{MONTHS[pb.month - 1]}"))
+            out.append((f"m{mon:02d}", f"{MONTHS[mon - 1]} {latest.year}", a, min(latest, _month_end(a)), _month_end(a)))
     elif grain == "week":
         last = end - dt.timedelta(days=end.weekday())
         for i in range(PERIODS["week"] - 1, -1, -1):
             a = last - dt.timedelta(days=7 * i)
-            b = min(latest, a + dt.timedelta(days=6))
-            out.append((f"w{a.isoformat()}", f"Week of {MONTHS[a.month - 1]} {a.day}", a, b, a + dt.timedelta(days=6), a - dt.timedelta(days=7), b - dt.timedelta(days=7), "week before"))
+            out.append((f"w{a.isoformat()}", f"Week of {MONTHS[a.month - 1]} {a.day}", a, min(latest, a + dt.timedelta(days=6)), a + dt.timedelta(days=6)))
     else:
         for i in range(PERIODS["day"] - 1, -1, -1):
             a = end - dt.timedelta(days=i)
-            out.append((f"d{a.isoformat()}", ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[a.weekday()], a, a, a, a - dt.timedelta(days=1), a - dt.timedelta(days=1), "day before"))
+            out.append((f"d{a.isoformat()}", ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[a.weekday()], a, a, a))
     return out
 
 
-def payload(conn, account: str, today: dt.date | None = None, grain: str = "month", end: dt.date | None = None) -> dict:
+def month_targets(frame: dict, latest: dt.date) -> list[dict]:
+    """The whole, finished months of the year with an NC-ROAS: what a period can be measured against."""
+    out = []
+    for mon in range(1, latest.month + 1):
+        a = dt.date(latest.year, mon, 1)
+        if _month_end(a) > latest:
+            continue
+        c = column(frame, a.isoformat()[:7], "target", f"{MONTHS[mon - 1]} {latest.year}", a, _month_end(a))
+        if c["m"]["nc_roas"] is not None:
+            out.append(c)
+    return out
+
+
+def payload(conn, account: str, today: dt.date | None = None, grain: str = "month", end: dt.date | None = None, target: str | None = None) -> dict:
     accounts = list(ACCOUNTS[account])
     yesterday = (today or pacific_today()) - dt.timedelta(days=1)
     last = conn.execute("SELECT max(day) AS d, max(loaded_at) AS at FROM funnel_daily WHERE day <= %s", (yesterday,)).fetchone()
@@ -107,24 +120,27 @@ def payload(conn, account: str, today: dt.date | None = None, grain: str = "mont
     for r in frame.values():
         if r["n_nc"] != len(accounts):
             r["nc_purchases"] = r["nc_revenue"] = None
+    months = month_targets(frame, latest)
+    best = max(months, key=lambda c: c["m"]["nc_roas"]) if months else None
+    goal = next((c for c in months if c["key"] == target), best)                # every column is measured against this one period: the best month unless another is picked
     cols = []
 
-    def add(key, kind, label, a, b, full_to, pa, pb, vs):
+    def add(key, kind, label, a, b, full_to):
         c = column(frame, key, kind, label, a, b)
         c["closed"] = c["complete"] and b == full_to
-        c["drivers"] = drivers(c, column(frame, "prev", kind, vs, pa, pb), vs)
+        c["is_target"] = bool(goal) and c["from"] == goal["from"] and c["to"] == goal["to"]
+        c["drivers"] = drivers(c, goal, goal["label"]) if goal else dict(NO_DRIVERS)
         cols.append(c)
 
-    for key, label, a, b, full_to, pa, pb, vs in _periods(grain, end, latest):
+    for key, label, a, b, full_to in _periods(grain, end, latest):
         if a < FIRST_DAY:
             continue
-        add(key, "history", label, a, b, full_to, pa, pb, vs)
+        add(key, "history", label, a, b, full_to)
     mstart = latest.replace(day=1)
-    pm_end = mstart - dt.timedelta(days=1)
-    pm_a = pm_end.replace(day=1)
-    add("mtd", "recent", "MTD", mstart, latest, latest, pm_a, min(pm_end, pm_a + (latest - mstart)), f"same days of {MONTHS[pm_a.month - 1]}")
+    add("mtd", "recent", "MTD", mstart, latest, latest)
     for n in (7, 3):
-        a = latest - dt.timedelta(days=n - 1)
-        add(f"last{n}", "recent", f"Last {n} Days", a, latest, latest, a - dt.timedelta(days=n), a - dt.timedelta(days=1), f"{n} days before")
+        add(f"last{n}", "recent", f"Last {n} Days", latest - dt.timedelta(days=n - 1), latest, latest)
+    brief = lambda c: {"key": c["key"], "label": c["label"], "range": c["range"], "from": c["from"], "to": c["to"], "nc_roas": c["m"]["nc_roas"]}
     return {"loaded": True, "account": account, "grain": grain, "columns": cols, "through": latest.isoformat(), "behind": latest < yesterday, "loaded_at": last["at"],
-            "driver_rows": [{"key": k, "label": label} for k, label, _ in DRIVERS]}
+            "driver_rows": [{"key": k, "label": label} for k, label, _ in DRIVERS], "target": brief(goal) if goal else None, "best": best["key"] if best else None,
+            "targets": [brief(c) for c in months]}
