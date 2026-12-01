@@ -21,6 +21,10 @@ Every morning one very concise explanation (170 words or fewer) of why yesterday
 
 The top chart on the page is not the stored decomposition: it measures the period's total NC ROAS against the funnel's target month (`vs_target`, `app/daily_story.py`), with cart to new customer as one step. The written story and the tiles still compare with the same weekdays or the previous period.
 
+## Outside context
+
+`etl/story_context.py`, stored as `facts.context`: the calendar (holidays, shopping days, US election day, in the period and in the comparison days), our own account on the same event a year earlier (for a month: that month a year earlier against the month before), and up to three published reports from a web search run by the writer model (`claude -p` with only the WebSearch tool; the prompt holds dates and event names only; a report is kept only when its link is in the search results). The story names the day, reads it against last year, and may quote one report as "consistent with". `--rewrite` adds context to the stored facts without recomputing any number.
+
 ## Model step
 
 Order: `ANTHROPIC_API_KEY` (Messages API, `claude-fable-5-2`), else the headless `claude -p` CLI on `CLAUDE_CODE_OAUTH_TOKEN` (the route `etl.auto_tag` uses), else the deterministic template. `DAILY_STORY_LLM=0` turns it off. The model sees a condensed copy of the facts only; every number in its answer must be found in the facts or the template is stored instead (daily_story.note says why).

@@ -199,7 +199,7 @@ def test_generate_rejects_causal_language_and_invented_mechanisms(facts):
 
 
 def test_generate_falls_back_on_overlong_missing_cannot_see_and_garbage(facts):
-    long = "TLDR: " + " ".join(["word"] * 200) + "\nCannot see: x."
+    long = "TLDR: " + " ".join(["word"] * 260) + "\nCannot see: x."
     assert N.generate(facts, caller=lambda s, u: _answer(long))["source"] == "template"
     assert N.generate(facts, caller=lambda s, u: _answer("TLDR: fine."))["source"] == "template"
     assert N.generate(facts, caller=lambda s, u: "not json")["source"] == "template"

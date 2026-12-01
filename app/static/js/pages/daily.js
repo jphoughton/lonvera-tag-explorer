@@ -27,6 +27,18 @@ const group = (title, ...kids) => h('details', { class: 'dly-group' }, h('summar
 const MODEL_NAMES = { 'claude-fable-5-2': 'Claude Fable 5.2', 'claude-sonnet-5-5': 'Claude Sonnet 5.5' };
 const note = (t, testid) => h('p', { class: 'note-line dly-note', 'data-testid': testid || null }, t);
 
+// ---------- outside the account: the calendar, and the published reports the writer was given, each with its link
+function outsideContext(c) {
+  if (!c) return null;
+  const names = (es) => es.map((e) => `${e.name} (${fmt.day(e.date)})`).join(', ');
+  const reports = c.outside_reports || [];
+  const lines = [c.calendar && c.calendar.length ? h('p', { class: 'dly-small' }, h('strong', 'Calendar: '), names(c.calendar)) : null,
+    c.calendar_in_comparison_days && c.calendar_in_comparison_days.length ? h('p', { class: 'dly-small' }, h('strong', 'In the days compared against: '), names(c.calendar_in_comparison_days)) : null,
+    reports.length ? h('div', { class: 'dly-small' }, h('strong', 'Outside reports (web search, not checked against our data):'), h('ul', { class: 'dly-list' }, reports.map((r) => h('li', null, r.summary + ' ',
+      h('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, `${r.source}, ${fmt.day(r.published)}`))))) : null].filter(Boolean);
+  return lines.length ? h('div', { class: 'dly-context', 'data-testid': 'dly-context' }, lines) : null;
+}
+
 // ---------- story card
 function storyCard(d) {
   const s = d.story;
@@ -40,6 +52,7 @@ function storyCard(d) {
     h('p', { class: 'dly-tldr', 'data-testid': 'dly-tldr' }, tldr),
     rest.length ? h('ul', { class: 'dly-lines' }, rest.map((l) => h('li', null, l))) : null,
     cant ? h('p', { class: 'dly-cant' }, cant) : null,
+    outsideContext(d.facts && d.facts.context),
     h('div', { class: 'dly-meta' },
       h('span', { class: 'dly-small', 'data-testid': 'dly-source' }, s.source === 'llm' ? `Written by ${MODEL_NAMES[s.model] || s.model} from the facts` : 'Template from the facts'),
       d.coverage && d.coverage !== 'full' ? h('span', { class: 'badge muted-badge', 'data-testid': 'dly-coverage' }, d.coverage === 'not_ready' ? 'Data not ready' : 'Some sources missing') : null,
