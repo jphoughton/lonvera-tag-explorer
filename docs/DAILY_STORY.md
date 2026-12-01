@@ -19,6 +19,8 @@ Every morning one very concise explanation (170 words or fewer) of why yesterday
 
 `etl/daily_story_periods.py`, table `daily_story_periods`, `/api/daily-story?view=week|month&day=D`. Week = ISO week against the same weekdays of the previous four weeks; month = calendar month against the full previous month once closed, else the same number of days of it. Totals are per day. A noise range is given only for a closed week with six or more full weeks before it. The nightly job rewrites the week and month holding yesterday. Backfill: `python -m etl.daily_story --periods --llm-weeks 8 --llm-months`; `--rewrite D1,D2` writes day stories again from their stored facts. The page also carries the Meta funnel (`/api/funnel`, `app/funnel.py`) with what moved its NC-ROAS per column: a different NC-ROAS basis from the story headline.
 
+The top chart on the page is not the stored decomposition: it measures the period's total NC ROAS against the funnel's target month (`vs_target`, `app/daily_story.py`), with cart to new customer as one step. The written story and the tiles still compare with the same weekdays or the previous period.
+
 ## Model step
 
 Order: `ANTHROPIC_API_KEY` (Messages API, `claude-fable-5-2`), else the headless `claude -p` CLI on `CLAUDE_CODE_OAUTH_TOKEN` (the route `etl.auto_tag` uses), else the deterministic template. `DAILY_STORY_LLM=0` turns it off. The model sees a condensed copy of the facts only; every number in its answer must be found in the facts or the template is stored instead (daily_story.note says why).

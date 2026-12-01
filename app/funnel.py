@@ -142,5 +142,5 @@ def payload(conn, account: str, today: dt.date | None = None, grain: str = "mont
         add(f"last{n}", "recent", f"Last {n} Days", latest - dt.timedelta(days=n - 1), latest, latest)
     brief = lambda c: {"key": c["key"], "label": c["label"], "range": c["range"], "from": c["from"], "to": c["to"], "nc_roas": c["m"]["nc_roas"]}
     return {"loaded": True, "account": account, "grain": grain, "columns": cols, "through": latest.isoformat(), "behind": latest < yesterday, "loaded_at": last["at"],
-            "driver_rows": [{"key": k, "label": label} for k, label, _ in DRIVERS], "target": brief(goal) if goal else None, "best": best["key"] if best else None,
+            "driver_rows": [{"key": k, "label": label} for k, label, _ in DRIVERS], "target": {**brief(goal), "sums": {k: goal["m"][k] for k in SUMS}} if goal else None, "best": best["key"] if best else None,
             "targets": [brief(c) for c in months]}

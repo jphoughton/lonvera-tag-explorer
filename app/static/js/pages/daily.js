@@ -65,9 +65,8 @@ function tiles(f, view) {
 
 const TERM = { aov: 'Average order value', spend_mix: 'Meta share of ad spend', cpm: 'CPM', ctr: 'Click-through rate', c2lpv: 'Click to page view', lpv2atc: 'Page view to add to cart',
   atc2ic: 'Add to cart to checkout', ic2nc: 'Checkout to new customer', atc2nc: 'Add to cart to new customer' };
-function movedChart(f) {
-  const d = f.decomposition;
-  if (!d) return note('Not available: the comparison period or a funnel step is missing.', 'dly-decomp-none');
+function movedChart(d, fromName, thisName) {
+  if (!d) return note('Not available: the target month or a funnel step is missing.', 'dly-decomp-none');
   const pts = d.terms.map((t) => ({ ...t, points: t.pct_points * d.base })).sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
   const max = Math.max(...pts.map((t) => Math.abs(t.points)), 0.001);
   const val = (t, v) => (t.name === 'aov' || t.name === 'cpm' ? money(v) : pc1(v));
@@ -77,7 +76,7 @@ function movedChart(f) {
       h('span', { class: 'dly-blabel' }, TERM[t.name] || t.label), h('span', { class: 'dly-bmove' }, `${val(t, t.base)} to ${val(t, t.day)}`),
       h('span', { class: 'dly-track', 'aria-hidden': 'true' }, h('span', { class: 'dly-fill ' + (t.points >= 0 ? 'dly-pos' : 'dly-neg'), style: `width: ${(Math.abs(t.points) / max * 50).toFixed(1)}%` })),
       h('span', { class: 'dly-bvalue ' + (Math.abs(t.points) < 0.005 ? '' : t.points > 0 ? 'dly-up' : 'dly-down') }, signed(t.points))))),
-    note(`Total NC ROAS went from ${num2(d.base)} to ${num2(d.day)} (${signed(d.day - d.base)}). Green steps added to it, red steps took away. This is exact arithmetic: which step moved, not why.`, 'dly-decomp-note'));
+    note(`Total NC ROAS: ${fromName} ${num2(d.base)}, ${thisName} ${num2(d.day)} (${signed(d.day - d.base)}). Green is where ${thisName} beats ${fromName}, red where it falls short. This is exact arithmetic: which step the gap is in, not why.`, 'dly-decomp-note'));
 }
 
 // ---------- all numbers
@@ -206,6 +205,15 @@ const link = (view, account, key) => {
   return '/daily' + (q.toString() ? '?' + q : '');
 };
 
+// the top chart: this period's total NC ROAS against the funnel's target month (the best finished month unless another is picked)
+function topChart(d, view) {
+  const vt = d.vs_target;
+  const title = vt ? `What moved total NC ROAS, against ${vt.target.label}` : 'What moved total NC ROAS';
+  if (vt && view === 'month' && d.start === vt.target.from) return section(title, note(`${vt.target.label} is the target month. Pick another period, or another target in the funnel below, to see the gap.`, 'dly-decomp-target'));
+  const against = view === 'day' ? 'the same weekday over the previous 4 weeks' : d.facts.baseline_label;
+  return section(title, movedChart(vt && vt.move, vt ? vt.target.label : '', `this ${view}`), note(`The written story and the numbers above compare with ${against}.`, 'dly-decomp-basis'));
+}
+
 // the Daily | Weekly | Monthly switch and the period picker with previous / next
 function toolbar(d, view, account) {
   const seg = h('span', { class: 'segs', role: 'group', 'aria-label': 'Story by', 'data-testid': 'dly-view' }, VIEWS.map(([k, label]) => h('a', { class: 'seg', href: link(k, account), 'data-view': k, 'aria-pressed': String(k === view) }, label)));
@@ -262,7 +270,7 @@ export async function dailyPage(ctx) {
   const view = p.view === 'week' || p.view === 'month' ? p.view : 'day';
   const account = p.account === 'main' ? 'main' : 'all';
   document.title = 'Story · Lonvera';
-  const story = api('/api/daily-story', { view: view === 'day' ? undefined : view, day: p.day }, { signal });
+  const story = api('/api/daily-story', { view: view === 'day' ? undefined : view, day: p.day, target: p.target }, { signal });
   // the funnel ends on the selected day or week (the monthly table always shows the year)
   const funnel = story.then((s) => api('/api/funnel', { account, grain: view, target: p.target, end: !s.available || view === 'month' ? undefined : view === 'day' ? s.day : s.end }, { signal }));
   const [d, fd] = await Promise.all([story, funnel]);
@@ -279,8 +287,7 @@ export async function dailyPage(ctx) {
   const kids = [header, toolbar(d, view, account), h('h2', { class: 'dly-day', 'data-testid': 'dly-day' }, title), storyCard(d)];
   const ready = f.readiness.ready;
   if (ready) {
-    const against = view === 'day' ? 'the same weekday over the previous 4 weeks' : f.baseline_label;
-    kids.push(tiles(f, view), section(`What moved total NC ROAS, against ${against}`, movedChart(f)));
+    kids.push(tiles(f, view), topChart(d, view));
   } else if (view === 'day') {
     kids.push(h('p', { class: 'tl-prose', 'data-testid': 'dly-notready' }, `Data not ready for this day: ${f.readiness.missing_core.join(', ')}.`));
   }

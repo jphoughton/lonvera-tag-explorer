@@ -6,10 +6,20 @@ Answers 200 with available=false and the reason when the tables are empty or the
 from __future__ import annotations
 
 import datetime as dt
+import re
 
-from . import queries as q
+from etl.daily_story_math import log_decompose
+
+from . import funnel as fnl, queries as q
 
 SCOREBOARD_LIMIT = 24
+
+
+def _target(args) -> str | None:
+    v = args.get("target")
+    if v and not re.fullmatch(r"\d{4}-\d{2}", v):
+        raise q.ApiError(400, "target must be a month like 2026-04")
+    return v or None
 
 
 def _date(args) -> dt.date | None:
@@ -30,6 +40,51 @@ def scoreboard(conn, limit: int = SCOREBOARD_LIMIT) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+# ---------------------------------------------------------------------------------------------------------------- the top chart: total NC ROAS against the target month
+# total NC ROAS = AOV x Meta share of spend x (1000 / CPM) x CTR x click to page view x page view to cart x cart to new customer, exactly. The target month can be older
+# than the ad-level data (from May), so its Meta side is the account-level funnel; it has no checkout count there, so cart to new customer is one step on both sides.
+TARGET_STEPS = (("aov", 1), ("spend_mix", 1), ("cpm", -1), ("ctr", 1), ("c2lpv", 1), ("lpv2atc", 1), ("atc2nc", 1))
+
+
+def against_target(decomposition: dict | None, month: dict, google_spend: float | None, nc_rev: float | None, nc: float | None) -> dict | None:
+    """The move from the target month's total NC ROAS to this period's, split by step (exact). month = the target's brief from app/funnel.py with its Meta sums.
+    decomposition = the period's stored facts decomposition, whose `day` values are the period's own steps. None when a figure is missing: never filled in."""
+    if not decomposition or google_spend is None or not nc_rev or not nc:
+        return None
+    s = month["sums"]
+    meta, imp, clicks, lpv, atc = (s.get(k) for k in ("spend", "impressions", "link_clicks", "landing_page_views", "add_to_carts"))
+    if not all((meta, imp, clicks, lpv, atc)):
+        return None
+    base = {"aov": nc_rev / nc, "spend_mix": meta / (meta + google_spend), "cpm": meta * 1000 / imp, "ctr": clicks / imp, "c2lpv": lpv / clicks, "lpv2atc": atc / lpv, "atc2nc": nc / atc}
+    now = {t["name"]: t["day"] for t in decomposition["terms"]}
+    if "atc2ic" in now and "ic2nc" in now:
+        now["atc2nc"] = None if now["atc2ic"] is None or now["ic2nc"] is None else now.pop("atc2ic") * now.pop("ic2nc")
+    res = log_decompose([(name, now.get(name), base[name], sign) for name, sign in TARGET_STEPS])
+    if res is None:
+        return None
+    for t in res["terms"]:
+        t["label"] = t["name"]
+    return {"base": nc_rev / (meta + google_spend), "day": decomposition["day"], "terms": res["terms"], "pct_change": res["pct_change"]}
+
+
+def target_move(conn, facts: dict, target: str | None) -> dict | None:
+    """{target: {key, label, range, nc_roas on the total basis}, move: against_target(...)} for the month the funnel measures against (the best one unless picked)."""
+    if not conn.execute("SELECT to_regclass('public.funnel_daily') AS t").fetchone()["t"]:
+        return None
+    month = fnl.payload(conn, "all", target=target).get("target")
+    if not month:
+        return None
+    a, b = dt.date.fromisoformat(month["from"]), dt.date.fromisoformat(month["to"])
+    n = (b - a).days + 1
+    g = conn.execute("SELECT count(DISTINCT day) AS n, sum(spend) AS spend FROM google_daily WHERE day BETWEEN %s AND %s", (a, b)).fetchone()
+    o = conn.execute("SELECT count(*) AS n, sum(nc_rev) AS nc_rev, sum(nc_orders) AS nc FROM upstack_orders_daily WHERE day BETWEEN %s AND %s", (a, b)).fetchone()
+    google = float(g["spend"]) if g["n"] == n else None
+    rev, nc = (float(o["nc_rev"]), float(o["nc"])) if o["n"] == n else (None, None)
+    total = None if google is None or rev is None else rev / (month["sums"]["spend"] + google)
+    move = against_target(facts.get("decomposition"), month, google, rev, nc)
+    return {"target": {"key": month["key"], "label": month["label"], "range": month["range"], "from": month["from"], "nc_roas": total}, "move": move}
+
+
 def build_period(conn, kind: str, args) -> dict:
     """The weekly or monthly story: the period holding ?day= (default the newest), and the list of periods held."""
     day = _date(args)
@@ -48,7 +103,7 @@ def build_period(conn, kind: str, args) -> dict:
     return {"available": True, "view": kind, "start": r["start_day"].isoformat(), "end": r["end_day"].isoformat(),
             "periods": [{"start": h["start_day"].isoformat(), "end": h["end_day"].isoformat(), "label": h["label"], "ready": h["ready"] == "true"} for h in held],
             "story": {"headline": r["headline"], "story": r["story"], "confidence": r["confidence"], "cannot_see": r["cannot_see"], "model": r["model"], "source": r["source"], "note": r["note"], "written_at": r["created_at"].isoformat()},
-            "facts": r["facts"]}
+            "facts": r["facts"], "vs_target": target_move(conn, r["facts"], _target(args))}
 
 
 def build(conn, args) -> dict:
@@ -74,4 +129,4 @@ def build(conn, args) -> dict:
     return {"available": True, "day": picked.isoformat(), "first_day": span["first_day"].isoformat(), "last_day": span["last_day"].isoformat(), "days": days, "coverage": f["coverage"], "version": f["version"],
             "computed_at": f["created_at"].isoformat(), "story": None if s is None else {"headline": s["headline"], "story": s["story"], "confidence": s["confidence"], "cannot_see": s["cannot_see"], "model": s["model"],
                                                                                            "source": s["source"], "note": s["note"], "written_at": s["created_at"].isoformat()},
-            "facts": f["facts"], "scoreboard": scoreboard(conn), "registry": reg}
+            "facts": f["facts"], "scoreboard": scoreboard(conn), "registry": reg, "vs_target": target_move(conn, f["facts"], _target(args))}
