@@ -115,7 +115,7 @@ LATE_COUNTRIES = {"public.nc_by_country_daily", "analytics.nc_by_country_daily"}
 LATE_PAGES = {"public.meta_pages", "public.meta_ad_pages", "analytics.meta_ad_pages", "analytics.meta_page_performance_daily"}
 # app-native line tags for Meta families without a tracker row: the table and analytics view of migration 285; comments (and the catalog) live in migration 285
 LATE_FAMTAGS = {"public.ad_family_line_tags", "analytics.family_line_tags"}
-LATE_PRODUCTS = ("public.funnel_product_daily",)                               # comments live in migration 288
+LATE_PRODUCTS = ("public.funnel_product_daily", "public.funnel_pixel_daily")                               # comments live in migrations 288 / 289
 LATE_PERIODS = ("public.daily_story_periods",)                                # comments live in migration 287
 LATE_FUNNELVIEW = ("public.funnel_daily",)                                    # comments live in migration 286
 PROJ_GROUPS = {"proj_feeds", "proj_engine"}

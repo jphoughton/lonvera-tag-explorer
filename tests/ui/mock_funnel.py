@@ -55,6 +55,25 @@ class FakeConn:
         return _Res(out)
 
 
+class PaidConn:
+    """Rows for the Google and Meta + Google views: Google spend 20 and Meta (two accounts) 110 a day, pixel sessions and adds to cart per source, actual new customers 10 a day."""
+    def execute(self, sql, params):
+        out, d = [], dt.date(2026, 1, 1)
+        while d <= params["b"]:
+            if d >= params["a"]:
+                m = d.month
+                if "FROM google_daily" in sql:
+                    out.append({"day": d, "spend": 20, "impressions": 800 + m * 10, "nc_customers": 3, "nc_revenue": 200 + (10 if m == 2 else 0)})
+                elif "FROM funnel_daily" in sql:
+                    out.append({"day": d, "n": 2, "spend": 110, "impressions": 2500 + m * 20})
+                elif "FROM upstack_orders_daily" in sql:
+                    out.append({"day": d, "nc_customers": 10, "nc_revenue": 700 + (30 if m == 2 else 0)})
+                elif "FROM funnel_pixel_daily" in sql:
+                    out += [{"day": d, "source": "Meta Ads", "sessions": 400, "add_to_carts": 40 + m % 3, "loaded_at": None}, {"day": d, "source": "Google Ads", "sessions": 30, "add_to_carts": 4, "loaded_at": None}]
+            d += dt.timedelta(days=1)
+        return _Res(out)
+
+
 def register(app, deps):
     Bad = deps["Bad"]
 
@@ -64,5 +83,9 @@ def register(app, deps):
         if account not in F.ACCOUNTS:
             raise Bad("account must be all or main")
         end = request.args.get("end")
+        platform = request.args.get("platform", "meta")
+        if platform != "meta":
+            return jsonify(F.paid_payload(PaidConn(), platform, today=LAST + dt.timedelta(days=1), grain=request.args.get("grain", "month"), end=dt.date.fromisoformat(end) if end else None,
+                                          target=request.args.get("target")))
         return jsonify(F.payload(FakeConn(), account, today=LAST + dt.timedelta(days=1), grain=request.args.get("grain", "month"), end=dt.date.fromisoformat(end) if end else None,
                                  target=request.args.get("target"), product=request.args.get("product") or None))
