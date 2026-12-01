@@ -121,6 +121,7 @@ def test_platform_switch_shows_google_and_meta_plus_google_on_the_upstack_basis(
     page.wait_for_function("() => location.search.includes('platform=google')")
     expect(page.locator("[data-testid=funnel-section] h2")).to_have_text("Google funnel")
     assert page.locator("[data-testid=funnel-product]").count() == 0 and page.locator("[data-testid=funnel-account]").count() == 0      # no product or account split off Meta
+    assert page.locator("[data-testid=funnel-byproduct]").count() == 0
     assert "no link clicks, landing page views or adds to cart" in page.locator("[data-testid=funnel-basis]").inner_text()           # the missing steps are said on the card
     labels = [x.inner_text() for x in page.locator("[data-testid=funnel-table] tbody:first-of-type th").all()]
     assert "Clicks" not in labels and "Page Views" not in labels and labels[-1] == "NC-ROAS" and "Sessions" in labels

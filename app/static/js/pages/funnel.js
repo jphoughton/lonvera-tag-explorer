@@ -217,7 +217,7 @@ export function funnelSection(d, { account, product, platform = 'meta', selected
   const basis = paid && d.basis ? h('p', { class: 'dly-small funnel-key', 'data-testid': 'funnel-basis' }, d.basis) : null;
   if (!d.loaded) return h('section', { class: 'dly-section' }, top, h('p', { class: 'note-line', 'data-testid': 'funnel-empty' }, d.message));
   const el = table(d, selected);
-  const byProduct = product ? null : productPanel(d);
+  const byProduct = product || paid ? null : productPanel(d);
   const impact = impactPanel(d, selected, onTarget, byProduct && byProduct.show);
   el.addEventListener('click', (e) => { const t = e.target.closest('[data-col]'); if (t) impact.show(t.dataset.col); });
   const sec = h('section', { class: 'dly-section', 'data-testid': 'funnel-section' }, top, basis, impact.el, el,
