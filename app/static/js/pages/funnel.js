@@ -170,7 +170,7 @@ function impactPanel(d, start, onTarget, onShow) {
   const usable = d.columns.filter((c) => chartable(c.key));
   const first = chartable(start) ? start : chartable('mtd') ? 'mtd' : usable.length ? usable[usable.length - 1].key : d.columns[d.columns.length - 1].key;
   const pick = h('select', { 'aria-label': 'Period to chart', 'data-testid': 'funnel-impact-period' }, d.columns.map((c) => h('option', { value: c.key }, span(c))));
-  const goal = h('select', { 'aria-label': 'Target period', 'data-testid': 'funnel-target' }, (d.targets || []).map((t) => h('option', { value: t.key }, `${t.label}: ${isNum(t.nc_roas) ? F2.format(t.nc_roas) : 'no spend'}${t.key === d.best ? ' (best month)' : ''}`)));
+  const goal = h('select', { 'aria-label': 'Target period', 'data-testid': 'funnel-target' }, (d.targets || []).map((t) => h('option', { value: t.key }, `${t.label}: ${isNum(t.nc_roas) ? F2.format(t.nc_roas) : 'no spend'}${t.key === d.best ? (d.product ? ' (best month, all products)' : ' (best month)') : ''}`)));
   if (d.target) goal.value = d.target.key;
   goal.addEventListener('change', () => onTarget(goal.value === d.best ? null : goal.value));
   const body = h('div');

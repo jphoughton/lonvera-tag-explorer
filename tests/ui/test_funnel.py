@@ -106,6 +106,7 @@ def test_product_switch_filters_the_funnel_and_keeps_the_target_month(page):
     page.wait_for_function("() => location.search.includes('product=vita-bull')")
     expect(page.locator("[data-testid=funnel-section] h2")).to_have_text("Meta funnel: Vita Bull")
     expect(page.locator("[data-testid=funnel-target]")).to_have_value("2026-02")
+    assert "(best month, all products)" in page.locator("[data-testid=funnel-target] option:checked").inner_text()
     expect(page.locator("[data-testid=funnel-table] tr[data-driver=change] td[data-col=m02]")).to_have_text("Target")
     expect(cell(page, "spend", "last3")).to_have_text("$132")                                          # 40% of $330
     assert page.locator("[data-testid=funnel-byproduct]").count() == 0
