@@ -5,6 +5,9 @@
     The feed has no account column, so each campaign is placed by the campaign ids Meta lists for each account over the same window.
     This is NOT the any-click 30-day new-customer basis of the other pages (etl/upstack_daily.py).
 
+  * By product (table funnel_product_daily): the same figures per campaign and day (Meta campaign-level daily rows + the feed's campaign rows), each campaign placed
+    in a product by its NAME; a campaign naming no single product is 'mixed'. The feed reports by campaign, so a mixed campaign cannot be split further.
+
 Nightly the trailing 35 days are re-pulled and replaced (Meta and Upstack restate recent days); any gap since 2026-01-01 widens the window, so the first run
 backfills by itself. Both pulls finish before the one write transaction: a failure leaves the stored days as they were. Env: META_ACCESS_TOKEN, UPSTACK_API_KEY,
 UPSTACK_PIXEL_ID.
@@ -16,6 +19,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import sys
 import time
 
@@ -26,6 +30,16 @@ FIRST_DAY = dt.date(2026, 1, 1)
 DAYS = 35
 ACTIVE_SPEND = 500                     # a day with more account spend than this and no feed row at all is "not covered", not "no purchases"
 FIELDS = "spend,impressions,inline_link_clicks,actions"
+
+
+PRODUCTS = ("vita-bull", "beef-liver", "boneflex", "mixed")
+PRODUCT_NAMES = (("vita-bull", re.compile(r"vita[ _]?l?[ _]?bull|^bull", re.I)), ("beef-liver", re.compile(r"beef[ _]?liver|^liver", re.I)), ("boneflex", re.compile(r"bone[ _]?flex|^bone\b", re.I)))
+
+
+def classify_product(campaign_name: str) -> str:
+    """The one product a campaign name names, else 'mixed' (several products in one campaign, or none named)."""
+    hits = [k for k, rx in PRODUCT_NAMES if rx.search(campaign_name or "")]
+    return hits[0] if len(hits) == 1 else "mixed"
 
 
 def month_chunks(since: dt.date, until: dt.date) -> list[tuple[dt.date, dt.date]]:
@@ -47,19 +61,27 @@ def _paged(url, params, what) -> list[dict]:
     return out
 
 
+def _five(r: dict) -> list[float]:
+    return [float(r.get("spend") or 0), float(r.get("impressions") or 0), pick_clicks(r), pick_lpv(r.get("actions")), pick_atc(r.get("actions"))]
+
+
 def pull_meta(token: str, since: dt.date, until: dt.date) -> tuple[dict, dict]:
-    """-> ({(day, account): [spend, impressions, link_clicks, lpv, atc]}, {campaign_id: account}). Days without delivery get no entry here (build() zero-fills)."""
-    days, campaigns = {}, {}
+    """-> ({(day, account): [spend, impressions, link_clicks, lpv, atc]}, {campaign_id: (account, product)}, {(day, account, product): the same five}).
+    Days without delivery get no entry here (build() zero-fills)."""
+    days, campaigns, by_product = {}, {}, {}
     for acct, name in meta_api.ACCOUNTS:
         for a, b in month_chunks(since, until):
             rng = json.dumps({"since": a.isoformat(), "until": b.isoformat()})
             url = f"{meta_api.G}/{acct}/insights"
             for r in _paged(url, {"access_token": token, "level": "account", "time_increment": 1, "limit": 100, "fields": FIELDS, "time_range": rng}, f"funnel {name} {a}..{b}"):
-                days[(dt.date.fromisoformat(r["date_start"]), name)] = [float(r.get("spend") or 0), float(r.get("impressions") or 0),
-                                                                         pick_clicks(r), pick_lpv(r.get("actions")), pick_atc(r.get("actions"))]
-            for r in _paged(url, {"access_token": token, "level": "campaign", "limit": 500, "fields": "campaign_id,spend", "time_range": rng}, f"funnel campaigns {name} {a}..{b}"):
-                campaigns[str(r["campaign_id"])] = name
-    return days, campaigns
+                days[(dt.date.fromisoformat(r["date_start"]), name)] = _five(r)
+            for r in _paged(url, {"access_token": token, "level": "campaign", "time_increment": 1, "limit": 500, "fields": "campaign_id,campaign_name," + FIELDS, "time_range": rng}, f"funnel campaigns {name} {a}..{b}"):
+                product = classify_product(r.get("campaign_name", ""))
+                campaigns[str(r["campaign_id"])] = (name, product)
+                key = (dt.date.fromisoformat(r["date_start"]), name, product)
+                got = by_product.get(key, [0.0] * 5)
+                by_product[key] = [x + y for x, y in zip(got, _five(r))]
+    return days, campaigns, by_product
 
 
 def pull_feed(client: upstack_api.Client, since: dt.date, until: dt.date) -> list[tuple]:
@@ -77,7 +99,7 @@ def build(meta_days: dict, campaigns: dict, feed: list[tuple], since: dt.date, u
     unplaced = [0.0, 0.0]                                                     # spend, new-customer purchases
     for day, cid, _name, spend, _p, _pv, ncp, ncv, _lc in feed:
         covered.add(day)
-        acct = campaigns.get(cid)
+        acct = (campaigns.get(cid) or (None,))[0]
         if acct is None:
             unplaced = [unplaced[0] + spend, unplaced[1] + ncp]
             continue
@@ -98,34 +120,64 @@ def build(meta_days: dict, campaigns: dict, feed: list[tuple], since: dt.date, u
     return rows, {"unplaced_feed_spend": round(unplaced[0], 2), "unplaced_nc_purchases": unplaced[1], "days_without_feed": uncovered}
 
 
+def build_products(by_product: dict, campaigns: dict, feed: list[tuple], rows: list[tuple]) -> tuple[list[tuple], dict]:
+    """Product rows for every day x account x product of the window (rows = build()'s account rows, which say which days the feed covers), and how far the products'
+    spend is from the account totals."""
+    nc: dict[tuple, list[float]] = {}
+    for day, cid, _name, _spend, _p, _pv, ncp, ncv, _lc in feed:
+        if cid in campaigns:
+            key = (day, *campaigns[cid])
+            got = nc.get(key, [0.0, 0.0])
+            nc[key] = [got[0] + ncp, got[1] + ncv]
+    out, total, parts = [], 0.0, 0.0
+    for r in rows:
+        day, account, spend, covered = r[0], r[1], r[2], r[7] is not None
+        total += spend
+        for product in PRODUCTS:
+            m = by_product.get((day, account, product), [0.0] * 5)
+            v = nc.get((day, account, product), [0.0, 0.0]) if covered else [None, None]
+            parts += m[0]
+            out.append((day, account, product, round(m[0], 2), m[1], m[2], m[3], m[4], v[0], None if v[1] is None else round(v[1], 2)))
+    return out, {"product_spend_gap": round(parts - total, 2), "account_spend": round(total, 2)}
+
+
 def window_start(conn, until: dt.date, days: int) -> dt.date:
     """Trailing `days`, widened back to the first day since FIRST_DAY that is missing or has no feed numbers."""
     since = max(FIRST_DAY, until - dt.timedelta(days=days - 1))
     have = {r[0] for r in conn.execute("SELECT day FROM funnel_daily WHERE day BETWEEN %s AND %s GROUP BY day HAVING count(*) = %s AND count(nc_purchases) = %s",
                                        (FIRST_DAY, until, len(meta_api.ACCOUNTS), len(meta_api.ACCOUNTS))).fetchall()}
+    by_product = {r[0] for r in conn.execute("SELECT day FROM funnel_product_daily WHERE day BETWEEN %s AND %s GROUP BY day HAVING count(*) = %s",
+                                             (FIRST_DAY, until, len(meta_api.ACCOUNTS) * len(PRODUCTS))).fetchall()}
     d = FIRST_DAY
     while d < since:
-        if d not in have:
+        if d not in have or d not in by_product:
             return d
         d += dt.timedelta(days=1)
     return since
 
 
-def write(conn, rows: list[tuple], since: dt.date, until: dt.date) -> None:
+def write(conn, rows: list[tuple], since: dt.date, until: dt.date, product_rows: list[tuple] | None = None) -> None:
     conn.execute("DELETE FROM funnel_daily WHERE day BETWEEN %s AND %s", (since, until))
     db.bulk_copy(conn, "funnel_daily", ["day", "account", "spend", "impressions", "link_clicks", "landing_page_views", "add_to_carts", "nc_purchases", "nc_revenue"], rows)
+    conn.execute("DELETE FROM funnel_product_daily WHERE day BETWEEN %s AND %s", (since, until))
+    db.bulk_copy(conn, "funnel_product_daily", ["day", "account", "product", "spend", "impressions", "link_clicks", "landing_page_views", "add_to_carts", "nc_purchases", "nc_revenue"], product_rows or [])
 
 
 def run(conn, token: str, client: upstack_api.Client, since: dt.date, until: dt.date, dry_run: bool = False) -> tuple[list[tuple], dict]:
-    meta_days, campaigns = pull_meta(token, since, until)
+    meta_days, campaigns, by_product = pull_meta(token, since, until)
     if not meta_days:
         raise db.JobFailed(f"Meta returned no days for {since}..{until}: refusing to replace the stored days with zeros")
-    rows, stats = build(meta_days, campaigns, pull_feed(client, since, until), since, until)
+    feed = pull_feed(client, since, until)
+    rows, stats = build(meta_days, campaigns, feed, since, until)
+    product_rows, gap = build_products(by_product, campaigns, feed, rows)
+    stats.update(gap)
+    if abs(gap["product_spend_gap"]) > max(50.0, 0.005 * gap["account_spend"]):
+        raise db.JobFailed(f"campaign rows differ from the account totals by ${gap['product_spend_gap']:,.2f} of ${gap['account_spend']:,.2f}: nothing written")
     if len(stats["days_without_feed"]) > 3:
         raise db.JobFailed(f"Upstack feed is missing {len(stats['days_without_feed'])} days with Meta spend ({stats['days_without_feed'][:5]} ...): nothing written")
     if not dry_run:
         with conn.transaction():
-            write(conn, rows, since, until)
+            write(conn, rows, since, until, product_rows)
     return rows, stats
 
 

@@ -76,3 +76,38 @@ def test_main_account_only_is_in_the_url(page):
     page.locator("[data-testid=funnel-account] [data-account=main]").click()
     expect(cell(page, "spend", "last3")).to_have_text("$300")
     assert "account=main" in page.evaluate("location.search")
+
+
+def num(text):
+    return float(text.replace("\u2212", "-"))
+
+
+def test_product_split_and_bridge(page):
+    goto(page)
+    cell(page, "nc_roas", "m05").click()
+    bridge = page.locator("[data-testid=funnel-bridge]")
+    steps = [x.get_attribute("data-step") for x in bridge.locator(".wf-col").all()]
+    assert steps == ["from", "mix", "vita-bull", "beef-liver", "boneflex", "mixed", "to"]
+    vals = [num(x) for x in bridge.locator(".wf-value").all_inner_texts()]
+    assert abs(vals[0] + sum(vals[1:-1]) - vals[-1]) < 0.005 * 7                                        # the five pieces add up to the gap (each rounded)
+    assert page.locator("[data-testid=funnel-products] tbody tr").count() == 12
+    inside = lambda driver, col: num(page.locator(f"[data-testid=funnel-inside] tr[data-driver={driver}] td[data-col={col}]").inner_text())
+    for product in ("vita-bull", "beef-liver", "boneflex"):                                             # each product's metrics add up to its bar in the bridge
+        parts = sum(inside(k, product) for k in ("cpm", "ctr", "click_to_page_view", "atc_rate", "atc_to_purchase", "aov"))
+        assert abs(parts - inside("total", product)) < 0.005 * 7
+        assert abs(inside("total", product) - vals[steps.index(product)]) < 0.006
+    page.screenshot(path=str(SHOTS / "funnel_products.png"), full_page=True)
+
+
+def test_product_switch_filters_the_funnel_and_keeps_the_target_month(page):
+    goto(page)
+    expect(page.locator("[data-testid=funnel-target]")).to_have_value("2026-02")
+    page.locator("[data-testid=funnel-product] [data-product=vita-bull]").click()
+    page.wait_for_function("() => location.search.includes('product=vita-bull')")
+    expect(page.locator("[data-testid=funnel-section] h2")).to_have_text("Meta funnel: Vita Bull")
+    expect(page.locator("[data-testid=funnel-target]")).to_have_value("2026-02")
+    expect(page.locator("[data-testid=funnel-table] tr[data-driver=change] td[data-col=m02]")).to_have_text("Target")
+    expect(cell(page, "spend", "last3")).to_have_text("$132")                                          # 40% of $330
+    assert page.locator("[data-testid=funnel-byproduct]").count() == 0
+    page.locator("[data-testid=funnel-product] [data-product=all]").click()
+    expect(page.locator("[data-testid=funnel-byproduct]")).to_be_visible()

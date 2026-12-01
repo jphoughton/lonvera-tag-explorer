@@ -14,6 +14,9 @@ PER = {"Lonvera Main": dict(spend=100, impressions=2000, link_clicks=40, landing
        "Lonvera BackUp": dict(spend=10, impressions=500, link_clicks=5, landing_page_views=4, add_to_carts=1, nc_purchases=0, nc_revenue=0)}
 
 
+SHARES = (("vita-bull", 0.4), ("beef-liver", 0.3), ("boneflex", 0.2), ("mixed", 0.1))
+
+
 class _Res:
     def __init__(self, rows):
         self.rows = rows
@@ -27,6 +30,15 @@ class _Res:
 
 class FakeConn:
     def execute(self, sql, params):
+        if "funnel_product_daily" in sql:                                        # the account day split over the four products: Vita Bull's cost per impression moves
+            out = []
+            for row in self.execute("FROM funnel_daily", params).rows:
+                for product, share in SHARES:
+                    part = {k: (row[k] * share if k in F.SUMS else row[k]) for k in row}
+                    if product == "vita-bull":
+                        part["impressions"] += row["day"].month * 30
+                    out.append({**part, "product": product})
+            return _Res(out)
         if "max(day)" in sql:
             return _Res([{"d": min(LAST, params[0]), "at": None}])
         out, d = [], dt.date(2026, 1, 1)
@@ -53,4 +65,4 @@ def register(app, deps):
             raise Bad("account must be all or main")
         end = request.args.get("end")
         return jsonify(F.payload(FakeConn(), account, today=LAST + dt.timedelta(days=1), grain=request.args.get("grain", "month"), end=dt.date.fromisoformat(end) if end else None,
-                                 target=request.args.get("target")))
+                                 target=request.args.get("target"), product=request.args.get("product") or None))

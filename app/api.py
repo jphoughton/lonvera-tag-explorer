@@ -104,7 +104,10 @@ def funnel():
     target = request.args.get("target")
     if target and not re.fullmatch(r"\d{4}-\d{2}", target):
         raise q.ApiError(400, "target must be a month like 2026-04")
-    return jsonify(fnl.payload(db.get_conn(), account, grain=grain, end=end, target=target))
+    product = request.args.get("product") or None
+    if product and product not in dict(fnl.PRODUCTS):
+        raise q.ApiError(400, "product must be vita-bull, beef-liver, boneflex or mixed")
+    return jsonify(fnl.payload(db.get_conn(), account, grain=grain, end=end, target=target, product=product))
 
 
 @bp.get("/api/products")

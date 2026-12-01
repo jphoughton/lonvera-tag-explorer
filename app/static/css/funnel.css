@@ -45,3 +45,8 @@ table.funnel-table tr.funnel-driver td.funnel-is-target { background: var(--head
 .wf-label { font-size: 12px; margin-top: 4px; line-height: 1.25; }
 table.funnel-table td.funnel-biggest { outline: 2px solid var(--text); outline-offset: -3px; font-weight: 700; }
 .funnel-key { max-width: 100ch; margin: 2px 0 0; }
+.funnel-byproduct { max-width: min(1250px, 100%); }
+.funnel-byproduct .funnel-scroll { margin: 12px 0 4px; }
+table.funnel-mini th[data-col], table.funnel-mini td[data-col] { cursor: default; }
+table.funnel-mini td { min-width: 70px; }
+table.funnel-mini thead .funnel-metric { color: var(--text); text-align: left; vertical-align: bottom; }

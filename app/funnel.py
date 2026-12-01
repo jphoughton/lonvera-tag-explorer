@@ -19,6 +19,12 @@ NC = ("nc_purchases", "nc_revenue")
 SQL = """SELECT day, count(*) AS n, count(nc_purchases) AS n_nc, sum(spend) AS spend, sum(impressions) AS impressions, sum(link_clicks) AS link_clicks,
                 sum(landing_page_views) AS landing_page_views, sum(add_to_carts) AS add_to_carts, sum(nc_purchases) AS nc_purchases, sum(nc_revenue) AS nc_revenue
          FROM funnel_daily WHERE account = ANY(%(accounts)s) AND day BETWEEN %(a)s AND %(b)s GROUP BY day"""
+# the same, by product (campaign name); 'mixed' = campaigns naming no single product
+PRODUCT_SQL = """SELECT product, day, count(*) AS n, count(nc_purchases) AS n_nc, sum(spend) AS spend, sum(impressions) AS impressions, sum(link_clicks) AS link_clicks,
+                        sum(landing_page_views) AS landing_page_views, sum(add_to_carts) AS add_to_carts, sum(nc_purchases) AS nc_purchases, sum(nc_revenue) AS nc_revenue
+                 FROM funnel_product_daily WHERE account = ANY(%(accounts)s) AND day BETWEEN %(a)s AND %(b)s GROUP BY product, day"""
+PRODUCTS = (("vita-bull", "Vita Bull"), ("beef-liver", "Beef Liver"), ("boneflex", "Boneflex"), ("mixed", "Mixed and other"))
+NAMED = ("vita-bull", "beef-liver", "boneflex")
 
 
 def _div(a, b):
@@ -44,7 +50,7 @@ def column(frame: dict, key: str, kind: str, label: str, a: dt.date, b: dt.date)
     spend, imp, clicks, lpv, atc, ncp, ncv = (m[k] for k in SUMS)
     m.update(cpm=None if _div(spend, imp) is None else _div(spend, imp) * 1000, ctr=_div(clicks, imp), click_to_page_view=_div(lpv, clicks),
              cost_per_page_view=_div(spend, lpv), atc_rate=_div(atc, lpv), cost_per_atc=_div(spend, atc), atc_to_purchase=_div(ncp, atc),
-             cpa=_div(spend, ncp), aov=_div(ncv, ncp), nc_roas=_div(ncv, spend))
+             cpa=_div(spend, ncp), aov=_div(ncv, ncp), nc_roas=_div(ncv, spend), cplc=_div(spend, clicks), conv_rate=_div(ncp, clicks), link_to_atc=_div(atc, clicks))
     return {"key": key, "kind": kind, "label": label, "from": a.isoformat(), "to": b.isoformat(), "range": _range_label(a, b), "complete": full, "m": m}
 
 
@@ -66,6 +72,38 @@ def drivers(cur: dict, prev: dict, label: str) -> dict:
         terms = {t["name"]: ((r1 - r0) * t["log"] / total if total else 0.0) for t in res["terms"]}
     return {"vs": label, "vs_from": prev["from"], "vs_to": prev["to"], "from_roas": r0, "to_roas": r1, "change": None if terms is None else r1 - r0, "terms": terms,
             "biggest": None if not terms else max(terms, key=lambda k: abs(terms[k]))}
+
+
+def bridge(cur: dict, goal: dict) -> dict | None:
+    """The gap in NC-ROAS from the target to a period, split by product. cur / goal = {product: column} for all four products. Exact:
+      spend between products  the period's split of spend across the three products, each at its TARGET return, against the target's return on the three
+      each product            what its own return changed, weighted by its share of the period's spend on the three (then split over the six funnel metrics)
+      mixed campaigns         how much further the mixed campaigns move the total from the three products' return, now against then
+    A product with no spend in the target keeps its own return there (it has no change of its own). None when a figure is missing."""
+    def tot(cols, keys, k):
+        vals = [cols[p]["m"][k] for p in keys]
+        return None if any(v is None for v in vals) else sum(vals)
+    every = [p for p, _ in PRODUCTS]
+    s1, s0, v1, v0 = (tot(cur, every, "spend"), tot(goal, every, "spend"), tot(cur, every, "nc_revenue"), tot(goal, every, "nc_revenue"))
+    n1, n0, w1, w0 = (tot(cur, NAMED, "spend"), tot(goal, NAMED, "spend"), tot(cur, NAMED, "nc_revenue"), tot(goal, NAMED, "nc_revenue"))
+    if not all((s1, s0, n1, n0)) or any(v is None for v in (v1, v0, w1, w0)):
+        return None
+    r1, r0, rn1, rn0 = v1 / s1, v0 / s0, w1 / n1, w0 / n0
+    at_target, within = 0.0, []
+    for p in NAMED:
+        share = cur[p]["m"]["spend"] / n1
+        now, then = cur[p]["m"]["nc_roas"], goal[p]["m"]["nc_roas"]
+        then = now if then is None else then
+        points = 0.0 if now is None else share * (now - then)
+        at_target += 0.0 if now is None else share * then
+        parts = None
+        d = drivers(cur[p], goal[p], "target")
+        if d["terms"] is not None and d["change"]:
+            parts = {k: points * v / d["change"] for k, v in d["terms"].items()}
+        elif d["terms"] is not None:
+            parts = {k: share * v for k, v in d["terms"].items()}                  # return unchanged: the metrics offset each other
+        within.append({"product": p, "share": share, "points": points, "metrics": parts})
+    return {"from": r0, "to": r1, "mix": at_target - rn0, "within": within, "mixed": (r1 - rn1) - (r0 - rn0)}
 
 
 NO_DRIVERS = {"vs": None, "vs_from": None, "vs_to": None, "from_roas": None, "to_roas": None, "change": None, "terms": None, "biggest": None}
@@ -107,7 +145,9 @@ def month_targets(frame: dict, latest: dt.date) -> list[dict]:
     return out
 
 
-def payload(conn, account: str, today: dt.date | None = None, grain: str = "month", end: dt.date | None = None, target: str | None = None) -> dict:
+def payload(conn, account: str, today: dt.date | None = None, grain: str = "month", end: dt.date | None = None, target: str | None = None, product: str | None = None) -> dict:
+    """product = None: every product (the account totals), with each column split by product and the bridge; else that product's own funnel. The target MONTH is the
+    same either way (the best month of all products, or the picked one); a product is measured against its own figures in that month."""
     accounts = list(ACCOUNTS[account])
     yesterday = (today or pacific_today()) - dt.timedelta(days=1)
     last = conn.execute("SELECT max(day) AS d, max(loaded_at) AS at FROM funnel_daily WHERE day <= %s", (yesterday,)).fetchone()
@@ -123,6 +163,26 @@ def payload(conn, account: str, today: dt.date | None = None, grain: str = "mont
     months = month_targets(frame, latest)
     best = max(months, key=lambda c: c["m"]["nc_roas"]) if months else None
     goal = next((c for c in months if c["key"] == target), best)                # every column is measured against this one period: the best month unless another is picked
+    by_product: dict[str, dict] = {key: {} for key, _ in PRODUCTS}
+    for r in conn.execute(PRODUCT_SQL, {"accounts": accounts, "a": lo, "b": latest}).fetchall():
+        if r["n"] == len(accounts) and r["day"] in frame:
+            row = dict(r)
+            if row["n_nc"] != len(accounts):
+                row["nc_purchases"] = row["nc_revenue"] = None
+            by_product[row["product"]][row["day"]] = row
+
+    def split(a, b):
+        return {key: column(by_product[key], key, "product", label, a, b) for key, label in PRODUCTS}
+
+    goal_split = split(dt.date.fromisoformat(goal["from"]), dt.date.fromisoformat(goal["to"])) if goal and not product else None
+    if product:                                                              # same months, this product's own figures
+        frame = by_product[product]
+        recompute = lambda c: column(frame, c["key"], "target", c["label"], dt.date.fromisoformat(c["from"]), dt.date.fromisoformat(c["to"]))
+        months = [recompute(c) for c in months]
+        goal = next((c for c in months if c["key"] == goal["key"]), None) if goal else None
+        best_key = best["key"] if best else None
+    else:
+        best_key = best["key"] if best else None
     cols = []
 
     def add(key, kind, label, a, b, full_to):
@@ -130,6 +190,10 @@ def payload(conn, account: str, today: dt.date | None = None, grain: str = "mont
         c["closed"] = c["complete"] and b == full_to
         c["is_target"] = bool(goal) and c["from"] == goal["from"] and c["to"] == goal["to"]
         c["drivers"] = drivers(c, goal, goal["label"]) if goal else dict(NO_DRIVERS)
+        if not product:
+            parts = split(a, b)
+            c["products"] = {k: v["m"] for k, v in parts.items()}
+            c["bridge"] = bridge(parts, goal_split) if goal_split else None
         cols.append(c)
 
     for key, label, a, b, full_to in _periods(grain, end, latest):
@@ -142,5 +206,6 @@ def payload(conn, account: str, today: dt.date | None = None, grain: str = "mont
         add(f"last{n}", "recent", f"Last {n} Days", latest - dt.timedelta(days=n - 1), latest, latest)
     brief = lambda c: {"key": c["key"], "label": c["label"], "range": c["range"], "from": c["from"], "to": c["to"], "nc_roas": c["m"]["nc_roas"]}
     return {"loaded": True, "account": account, "grain": grain, "columns": cols, "through": latest.isoformat(), "behind": latest < yesterday, "loaded_at": last["at"],
-            "driver_rows": [{"key": k, "label": label} for k, label, _ in DRIVERS], "target": {**brief(goal), "sums": {k: goal["m"][k] for k in SUMS}} if goal else None, "best": best["key"] if best else None,
-            "targets": [brief(c) for c in months]}
+            "driver_rows": [{"key": k, "label": label} for k, label, _ in DRIVERS], "target": {**brief(goal), "sums": {k: goal["m"][k] for k in SUMS}} if goal else None, "best": best_key,
+            "targets": [brief(c) for c in months], "product": product, "product_rows": [{"key": k, "label": label} for k, label in PRODUCTS],
+            "target_products": {k: v["m"] for k, v in goal_split.items()} if goal_split else None}
