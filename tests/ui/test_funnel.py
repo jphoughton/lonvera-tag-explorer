@@ -41,14 +41,21 @@ def test_colour_scale_judges_direction_and_leaves_spend_and_part_periods_alone(p
     assert page.locator(".funnel-shaded").count() == 0
 
 
-def test_drivers_say_what_moved_nc_roas(page):
+def test_impact_rows_and_waterfall(page):
     goto(page)
     assert page.locator("[data-testid=funnel-table] tr[data-driver]").count() == 7
-    first = page.locator("[data-testid=funnel-table] tr[data-driver=change] td")
-    expect(first.nth(0)).to_have_text("–")                                                             # January has nothing before it
-    vs = page.locator("[data-testid=funnel-table] tr.funnel-vs td")
-    expect(vs.nth(1)).to_have_text("Jan")
+    assert "Compared with" not in page.locator("[data-testid=funnel-section]").inner_text()
+    expect(page.locator("[data-testid=funnel-table] tr[data-driver=change] td").nth(0)).to_have_text("–")   # January has nothing before it
     assert page.locator("[data-testid=funnel-table] tr[data-driver] td.funnel-biggest[data-col=m02]").count() == 1
+    cell(page, "nc_roas", "m02").click()                                                             # clicking a period charts it
+    expect(page.locator("[data-testid=funnel-impact-period]")).to_have_value("m02")
+    steps = [x.get_attribute("data-step") for x in page.locator("[data-testid=funnel-waterfall] .wf-col").all()]
+    assert steps == ["from", "cpm", "ctr", "click_to_page_view", "atc_rate", "atc_to_purchase", "aov", "to"]
+    vals = [float(x.replace("\u2212", "-")) for x in page.locator("[data-testid=funnel-waterfall] .wf-value").all_inner_texts()]
+    assert abs(vals[0] + sum(vals[1:-1]) - vals[-1]) < 0.005 * 8                                        # before + the six impacts = after (each rounded)
+    page.screenshot(path=str(SHOTS / "funnel_waterfall.png"), full_page=True)
+    page.locator("[data-testid=funnel-impact-period]").select_option("m01")
+    expect(page.locator("[data-testid=funnel-waterfall-none]")).to_be_visible()
 
 
 def test_main_account_only_is_in_the_url(page):

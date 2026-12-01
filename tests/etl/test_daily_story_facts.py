@@ -221,7 +221,11 @@ def test_model_off_without_a_key_gives_the_template(facts, monkeypatch):
 
 
 def test_the_model_only_sees_facts_numbers(facts):
-    c = json.dumps(N.condense(facts))
+    shown = N.condense(facts)
+    dec = facts["decomposition"]
+    for term, full in zip(shown["decomposition"]["terms"], dec["terms"]):          # the one derived number: the step's effect in NC ROAS points (the page's chart units)
+        assert term.pop("effect_on_nc_roas") == pytest.approx(full["pct_points"] * dec["base"], abs=1e-4)
+    c = json.dumps(shown)
     ok, bad = N.validate(c, facts)
     assert ok, bad[:5]
     assert len(c) < 30000

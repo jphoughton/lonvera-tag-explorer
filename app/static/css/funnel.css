@@ -17,6 +17,29 @@ table.funnel-table thead th.funnel-picked { background: var(--accent); color: va
 table.funnel-table td.funnel-picked { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent); }
 table.funnel-table tr.funnel-group th, table.funnel-table tr.funnel-group td { background: var(--head-bg); border-top: 2px solid var(--text); font-weight: 700; text-align: left; }
 table.funnel-table tr.funnel-group td { font-weight: 400; color: var(--muted); }
-table.funnel-table tr.funnel-vs td { color: var(--muted); font-size: 12px; white-space: normal; max-width: 92px; }
+table.funnel-table th[data-col], table.funnel-table td[data-col] { cursor: pointer; }
+table.funnel-table tr.funnel-driver td { padding-bottom: 4px; }
+.funnel-num { display: block; }
+.funnel-num.funnel-up { color: var(--good); }
+.funnel-num.funnel-down { color: var(--bad); }
+.funnel-track { display: block; position: relative; height: 5px; margin-top: 2px; }
+.funnel-bar { position: absolute; top: 0; bottom: 0; border-radius: 1px; }
+.funnel-bar.funnel-up { left: 50%; background: var(--good); }
+.funnel-bar.funnel-down { right: 50%; background: var(--bad); }
+.funnel-impact { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 8px 0; max-width: 1000px; }
+.funnel-h3 { margin: 0; font-size: 14px; }
+.funnel-impact select { font: inherit; padding: 3px 6px; }
+.wf { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; overflow-x: auto; font-variant-numeric: tabular-nums; }
+.wf-col { flex: 1 1 0; min-width: 62px; text-align: center; }
+.wf-plot { position: relative; height: 210px; margin-top: 8px; border-bottom: 1px solid var(--muted); }
+.wf-bar { position: absolute; left: 14%; right: 14%; border-radius: 2px; }
+.wf-bar.wf-total { background: var(--text); }
+.wf-bar.wf-up { background: var(--good); }
+.wf-bar.wf-down { background: var(--bad); }
+.wf-bar.wf-flat { background: var(--muted); }
+.wf-value { position: absolute; left: 0; right: 0; font-weight: 700; font-size: 12.5px; }
+.wf-value.wf-up { color: var(--good); }
+.wf-value.wf-down { color: var(--bad); }
+.wf-label { font-size: 12px; margin-top: 4px; line-height: 1.25; }
 table.funnel-table td.funnel-biggest { outline: 2px solid var(--text); outline-offset: -3px; font-weight: 700; }
 .funnel-key { max-width: 100ch; margin: 2px 0 0; }

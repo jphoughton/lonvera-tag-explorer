@@ -1,5 +1,5 @@
-// The Meta funnel table of the Story page (/daily): metrics as rows, periods as columns, a green-to-red scale along each row, and under it what moved NC-ROAS
-// in each column. Data: /api/funnel (app/funnel.py).
+// The Meta funnel of the Story page (/daily): a waterfall of what each metric added to or took from NC-ROAS in the picked period, then the table (metrics as rows, periods
+// as columns, a green-to-red scale along each row, the same impact under it). Data: /api/funnel (app/funnel.py).
 import { h, isNum, fmt } from '../util.js';
 
 const num = (digits) => new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -49,28 +49,70 @@ function table(d, selected) {
     return h('tr', { class: key === 'nc_roas' ? 'funnel-total' : null, 'data-key': key }, h('th', { class: 'funnel-metric', scope: 'row' }, label),
       cols.map((c, i) => { const s = scale(c); return h('td', { class: cls(c, i), 'data-col': c.key, style: s === null ? null : tint(s) }, f(c.m[key])); }));
   });
-  // drivers: ROAS points each step added or took away against the comparison named in the first row
+  // impact: how many ROAS points each metric added to or took from NC-ROAS in that column, with a bar from the cell's centre
   const biggestMove = Math.max(0.01, ...cols.flatMap((c) => Object.values(c.drivers.terms || {}).map(Math.abs)));
+  const bar = (v) => (isNum(v) && Math.abs(v) >= 0.005 ? h('span', { class: 'funnel-bar ' + (v > 0 ? 'funnel-up' : 'funnel-down'), 'aria-hidden': 'true', style: `width: ${(Math.min(1, Math.abs(v) / biggestMove) * 46).toFixed(1)}%` }) : null);
   const driverRow = (key, label, value, extra = '') => h('tr', { class: 'funnel-driver' + extra, 'data-driver': key }, h('th', { class: 'funnel-metric', scope: 'row' }, label),
     cols.map((c, i) => {
       const v = value(c);
-      return h('td', { class: cls(c, i, c.drivers.biggest === key && Math.abs(v) >= 0.005 ? ' funnel-biggest' : ''), 'data-col': c.key, style: isNum(v) ? tint(v / biggestMove) : null }, points(v));
+      return h('td', { class: cls(c, i, c.drivers.biggest === key && Math.abs(v) >= 0.005 ? ' funnel-biggest' : ''), 'data-col': c.key },
+        h('span', { class: 'funnel-num ' + (isNum(v) && Math.abs(v) >= 0.005 ? (v > 0 ? 'funnel-up' : 'funnel-down') : '') }, points(v)),
+        h('span', { class: 'funnel-track' }, bar(v)));
     }));
   const dbody = [
-    h('tr', { class: 'funnel-group' }, h('th', { class: 'funnel-metric', scope: 'rowgroup' }, 'What moved NC-ROAS'), h('td', { colspan: cols.length }, 'ROAS points each step added or took away. Boxed: the biggest in that column.')),
-    h('tr', { class: 'funnel-vs' }, h('th', { class: 'funnel-metric', scope: 'row' }, 'Compared with'),
-      cols.map((c, i) => h('td', { class: cls(c, i), title: `NC-ROAS ${isNum(c.drivers.from_roas) ? F2.format(c.drivers.from_roas) : '–'} to ${isNum(c.drivers.to_roas) ? F2.format(c.drivers.to_roas) : '–'}` }, isNum(c.drivers.change) ? c.drivers.vs : '–'))),
-    driverRow('change', 'NC-ROAS change', (c) => c.drivers.change, ' funnel-total'),
+    h('tr', { class: 'funnel-group' }, h('th', { class: 'funnel-metric', scope: 'rowgroup' }, 'Impact on NC-ROAS'), h('td', { colspan: cols.length }, 'How much each metric raised or lowered NC-ROAS. Click any period to chart it above.')),
     ...d.driver_rows.map((r) => driverRow(r.key, r.label, (c) => (c.drivers.terms ? c.drivers.terms[r.key] : null))),
+    driverRow('change', 'Total change', (c) => c.drivers.change, ' funnel-total'),
   ];
   return h('div', { class: 'funnel-scroll', tabindex: '0', role: 'region', 'aria-label': 'Meta funnel by period' },
     h('table', { class: 'funnel-table', 'data-testid': 'funnel-table' }, h('thead', null, head), h('tbody', null, body), h('tbody', null, dbody)));
 }
 
+// ---------- the waterfall: NC-ROAS before, what each metric added or took away, NC-ROAS after
+const span = (c) => `${c.label} (${c.range})`;
+const shortDate = (iso) => fmt.day(iso);
+const beforeRange = (dr) => (dr.vs_from === dr.vs_to ? shortDate(dr.vs_from) : `${shortDate(dr.vs_from)} to ${shortDate(dr.vs_to)}`);
+
+export function waterfall(col, driverRows) {
+  const dr = col.drivers;
+  if (!dr.terms) return h('p', { class: 'note-line', 'data-testid': 'funnel-waterfall-none' }, `No impact for ${span(col)}: there is no earlier period to measure it from.`);
+  let running = dr.from_roas;
+  const steps = driverRows.map((r) => { const v = dr.terms[r.key]; const lo = Math.min(running, running + v), hi = Math.max(running, running + v); running += v; return { key: r.key, label: r.label, v, lo, hi, end: running }; });
+  const top = Math.max(dr.from_roas, dr.to_roas, ...steps.map((x) => x.hi)) * 1.12 || 1;          // the axis starts at zero, so the two totals are drawn to scale
+  const y = (v) => (v / top) * 100;
+  const column = (key, label, lo, hi, tone, text) => h('div', { class: 'wf-col', 'data-step': key },
+    h('div', { class: 'wf-plot' },
+      h('div', { class: 'wf-bar ' + tone, style: `bottom: ${y(lo).toFixed(2)}%; height: ${Math.max(0.6, y(hi) - y(lo)).toFixed(2)}%` }),
+      h('div', { class: 'wf-value ' + tone, style: `bottom: calc(${y(hi).toFixed(2)}% + 2px)` }, text)),
+    h('div', { class: 'wf-label' }, label));
+  const tone = (v) => (Math.abs(v) < 0.005 ? 'wf-flat' : v > 0 ? 'wf-up' : 'wf-down');
+  return h('div', { class: 'wf', 'data-testid': 'funnel-waterfall', role: 'img',
+    'aria-label': `NC-ROAS ${F2.format(dr.from_roas)} to ${F2.format(dr.to_roas)}: ` + steps.map((x) => `${x.label} ${points(x.v)}`).join(', ') },
+    column('from', 'Before', 0, dr.from_roas, 'wf-total', F2.format(dr.from_roas)),
+    steps.map((x) => column(x.key, x.label, x.lo, x.hi, tone(x.v), points(x.v))),
+    column('to', col.label, 0, dr.to_roas, 'wf-total', F2.format(dr.to_roas)));
+}
+
+function impactPanel(d, start) {
+  const byKey = new Map(d.columns.map((c) => [c.key, c]));
+  const usable = d.columns.filter((c) => c.drivers.terms);
+  const first = byKey.get(start) && byKey.get(start).drivers.terms ? start : byKey.has('mtd') && byKey.get('mtd').drivers.terms ? 'mtd' : usable.length ? usable[usable.length - 1].key : d.columns[d.columns.length - 1].key;
+  const pick = h('select', { 'aria-label': 'Period to chart', 'data-testid': 'funnel-impact-period' }, d.columns.map((c) => h('option', { value: c.key }, span(c))));
+  const body = h('div');
+  const show = (key) => {
+    const c = byKey.get(key);
+    pick.value = key;
+    body.replaceChildren(waterfall(c, d.driver_rows), c.drivers.terms ? h('p', { class: 'dly-small funnel-key' }, `Before is ${beforeRange(c.drivers)}. Green raised NC-ROAS, red lowered it, and the bars add up to the change. This shows which metric moved it, not why.`) : '');
+  };
+  pick.addEventListener('change', () => show(pick.value));
+  show(first);
+  return { el: h('div', { class: 'funnel-impact' }, h('div', { class: 'funnel-head' }, h('h3', { class: 'funnel-h3' }, 'Impact on NC-ROAS'), pick), body), show };
+}
+
 const SOURCES = 'Meta: spend, impressions, link clicks, page views and adds to cart (ATC). Upstack ad platform feed: new-customer (NC) purchases and revenue, so CPA (cost per acquisition) and ATC / Purchase divide one source by the other.';
 const TERMS = 'NC-ROAS: new-customer return on ad spend, Meta only. It differs from the total NC ROAS in the story above and from the any-click figure on other pages. CPM: cost per 1,000 impressions. CTR: link clicks / impressions. CP ATC: cost per add to cart. AOV: average order value.';
 const SCALE = 'Colour: green is better and red is worse than the middle of that row’s whole periods. Spend is not coloured; counts are coloured only for whole periods.';
-const MOVED = 'The six steps multiply to NC-ROAS exactly, so their points add up to the change (before rounding). They show which step moved, not why.';
+const MOVED = 'Impact: the six metrics multiply to NC-ROAS exactly, so their points add up to the change (before rounding). Each month is measured from the month before (an open month from the full month before it); month to date from the same days of last month; last 7 and last 3 days from the 7 or 3 days before.';
 const ACCOUNTS = [['all', 'All ad accounts'], ['main', 'Main account only']];
 
 export function funnelSection(d, { account, selected, onAccount }) {
@@ -80,7 +122,9 @@ export function funnelSection(d, { account, selected, onAccount }) {
   const top = h('div', { class: 'funnel-head' }, h('h2', { class: 'dly-h2' }, 'Meta funnel'), segs, d.loaded ? h('span', { class: 'dly-small', 'data-testid': 'funnel-through' }, `Data through ${fmt.day(d.through)}`) : null);
   if (!d.loaded) return h('section', { class: 'dly-section' }, top, h('p', { class: 'note-line', 'data-testid': 'funnel-empty' }, d.message));
   const el = table(d, selected);
-  const sec = h('section', { class: 'dly-section', 'data-testid': 'funnel-section' }, top, el,
+  const impact = impactPanel(d, selected);
+  el.addEventListener('click', (e) => { const t = e.target.closest('[data-col]'); if (t) impact.show(t.dataset.col); });
+  const sec = h('section', { class: 'dly-section', 'data-testid': 'funnel-section' }, top, impact.el, el,
     h('div', { class: 'dly-small funnel-key' }, SCALE),
     h('details', { class: 'dly-details', 'data-testid': 'funnel-sources' }, h('summary', null, 'Sources and definitions'), [SOURCES, MOVED, TERMS].map((t) => h('p', { class: 'note-line dly-note' }, t))));
   requestAnimationFrame(() => { el.scrollLeft = el.scrollWidth; });          // narrow screens open on the latest columns

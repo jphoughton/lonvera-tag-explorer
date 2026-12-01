@@ -141,7 +141,7 @@ def condense(f: dict) -> dict:
     out = {k: f.get(k) for k in ("kind", "label", "start", "end", "closed", "baseline_label", "days_used", "baseline_days_used", "days_left_out", "prior_periods", "cannot_see")}
     out["metrics"] = {k: {x: m.get(x) for x in ("label", "unit", "value", "baseline", "z", "flag", "total")} for k, m in f["metrics"].items() if m["value"] is not None}
     dec = f.get("decomposition")
-    out["decomposition"] = None if not dec else {"pct_change_total": dec["pct_change"] * 100, "terms": [{"label": t["label"], "now": t["day"], "base": t["base"], "effect_percentage_points": t["pct_points"] * 100} for t in dec["terms"]]}
+    out["decomposition"] = None if not dec else {"pct_change_total": dec["pct_change"] * 100, "terms": [{"label": t["label"], "now": t["day"], "base": t["base"], "effect_on_nc_roas": t["pct_points"] * dec["base"]} for t in dec["terms"]]}
     mr = {}
     for cut, t in (f.get("cuts") or {}).items():
         if t and t.get("mix_rate"):
@@ -169,7 +169,7 @@ def template(f: dict) -> dict:
     lines = [tl]
     dec = f.get("decomposition")
     if dec:
-        lines.append("Drivers (exact arithmetic): " + "; ".join(N._driver_phrase(t) for t in sorted(dec["terms"], key=lambda t: -abs(t["pct_points"]))[:3]) + ".")
+        lines.append("Biggest steps, in NC ROAS points: " + "; ".join(N._driver_phrase(t, dec["base"]) for t in sorted(dec["terms"], key=lambda t: -abs(t["pct_points"]))[:3]) + ".")
     s, c = f["metrics"]["spend_total"], f["metrics"]["nc"]
     lines.append(f"Spend per day {N.money(s['value'])} vs {N.money(s['baseline'])}; new customers per day {N.num(c['value'], 0)} vs {N.num(c['baseline'], 0)}.")
     t = (f.get("cuts") or {}).get("structure")
