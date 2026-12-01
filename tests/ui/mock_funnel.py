@@ -41,7 +41,7 @@ class FakeConn:
             return _Res(out)
         if "max(day)" in sql:
             return _Res([{"d": min(LAST, params[0]), "at": None}])
-        out, d = [], dt.date(2026, 1, 1)
+        out, d = [], dt.date(2025, 11, 1)
         while d <= params["b"]:
             if d >= params["a"]:
                 n = len(params["accounts"])
@@ -58,7 +58,7 @@ class FakeConn:
 class PaidConn:
     """Rows for the Google and Meta + Google views: Google spend 20 and Meta (two accounts) 110 a day, pixel sessions and adds to cart per source, actual new customers 10 a day."""
     def execute(self, sql, params):
-        out, d = [], dt.date(2026, 1, 1)
+        out, d = [], dt.date(2025, 11, 1)
         while d <= params["b"]:
             if d >= params["a"]:
                 m = d.month
