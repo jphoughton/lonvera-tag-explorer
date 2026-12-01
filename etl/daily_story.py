@@ -16,7 +16,7 @@ import json
 import math
 import sys
 
-from . import daily_story_events as EV, daily_story_facts as F, daily_story_math as M, daily_story_narrative as N, daily_story_registry as REG, db
+from . import daily_story_events as EV, daily_story_facts as F, daily_story_math as M, daily_story_narrative as N, daily_story_periods as PS, daily_story_registry as REG, db
 from .daily_story_panel import BREAKDOWN_START, SHOPIFY_START, START, Panel, load
 
 PT_OFFSET_NOTE = "Pacific days"
@@ -176,8 +176,82 @@ def run_nightly(conn, target: dt.date | None = None) -> dict:
     out = run_day(conn, d)
     P.update(conn, d)
     conn.commit()
+    # the week and the month holding that day, rewritten each night until they close (the last night's run is the final one)
+    periods = {}
+    try:
+        for kind, s in run_periods(conn, d, ("week", "month")).items():
+            periods[kind] = {"source": s["source"], "note": s.get("note", "")}
+    except Exception as e:                                                    # noqa: BLE001 - the day's story is already stored
+        conn.rollback()
+        periods = {"error": db.scrub(e)[:200]}
     deliver(out["story"])
-    return {"day": d.isoformat(), "coverage": out["facts"]["readiness"]["coverage"], "source": out["story"]["source"], "note": out["story"].get("note", "")}
+    return {"day": d.isoformat(), "coverage": out["facts"]["readiness"]["coverage"], "source": out["story"]["source"], "note": out["story"].get("note", ""), "periods": periods}
+
+
+def store_period(conn, facts: dict, s: dict) -> None:
+    conn.execute("""INSERT INTO daily_story_periods (kind, start_day, end_day, facts, headline, story, confidence, cannot_see, model, source, note, created_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now())
+                    ON CONFLICT (kind, start_day) DO UPDATE SET end_day=EXCLUDED.end_day, facts=EXCLUDED.facts, headline=EXCLUDED.headline, story=EXCLUDED.story, confidence=EXCLUDED.confidence,
+                      cannot_see=EXCLUDED.cannot_see, model=EXCLUDED.model, source=EXCLUDED.source, note=EXCLUDED.note, created_at=now()""",
+                 (facts["kind"], facts["start"], facts["end"], db.jsonb(facts), s["headline"], s["story"], db.jsonb(s.get("confidence") or {}), db.jsonb(s.get("cannot_see") or []),
+                  s.get("model"), s.get("source") or "template", s.get("note") or ""))
+
+
+def _period_panel(conn, since: dt.date, until: dt.date) -> Panel:
+    """Baselines reach one month (or four weeks) back, the prior-period series eight periods, and the change ledger a few weeks more."""
+    return load(conn, max(START, since), until)
+
+
+def run_periods(conn, d: dt.date, kinds, use_llm: bool = True, panel: Panel | None = None) -> dict:
+    panel = panel or _period_panel(conn, START, d)
+    memo = F.Memo(panel)
+    out = {}
+    for kind in kinds:
+        facts = PS.compute_facts(panel, kind, d, d, memo)
+        story = PS.write_story(facts, use_llm)
+        store_period(conn, facts, story)
+        conn.commit()
+        out[kind] = story
+    return out
+
+
+def backfill_periods(conn, until: dt.date, llm_weeks: int = 0, llm_months: bool = False, log=db.log) -> dict:
+    """Every week and month since the ad-level start; the newest `llm_weeks` weeks (and, with llm_months, every month) get a model-written story."""
+    panel = _period_panel(conn, START, until)
+    memo = F.Memo(panel)
+    done = {}
+    for kind in PS.KINDS:
+        starts, cursor = [], until
+        while PS.bounds(kind, cursor)[1] >= START:
+            starts.append(PS.bounds(kind, cursor)[0])
+            cursor = starts[-1] - dt.timedelta(days=1)
+        for i, a in enumerate(starts):
+            facts = PS.compute_facts(panel, kind, a, min(until, PS.bounds(kind, a)[1]), memo)
+            use = (kind == "week" and i < llm_weeks) or (kind == "month" and llm_months)
+            story = PS.write_story(facts, use)
+            store_period(conn, facts, story)
+            conn.commit()
+            done[story["source"] + "_" + kind] = done.get(story["source"] + "_" + kind, 0) + 1
+            if use:
+                log(f"  {kind} {a}: {story['source']} {story.get('note', '')[:200]}")
+    return done
+
+
+def rewrite_stories(conn, days: list[dt.date], log=db.log) -> dict:
+    """Write the story text again from the STORED facts of these days (the facts are not recomputed)."""
+    done = {"llm": 0, "template": 0, "missing": 0}
+    for d in days:
+        r = conn.execute("SELECT facts FROM daily_story_facts WHERE day = %s", (d,)).fetchone()
+        if r is None:
+            done["missing"] += 1
+            continue
+        story = N.generate(r[0])
+        if story["source"] == "llm":                      # never replace a stored story with a fallback template
+            store_story(conn, d, story)
+            conn.commit()
+        done[story["source"]] += 1
+        log(f"  {d}: {story['source']} {story.get('note', '')[:200]}")
+    return done
 
 
 def backfill(conn, since: dt.date, until: dt.date, llm_days: list[dt.date] | None = None, log=db.log) -> dict:
@@ -211,10 +285,20 @@ def main():
     ap.add_argument("--llm-days", default="", help="comma-separated days that get the model-written story during a backfill")
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--periods", action="store_true", help="backfill every weekly and monthly story")
+    ap.add_argument("--llm-weeks", type=int, default=0)
+    ap.add_argument("--llm-months", action="store_true")
+    ap.add_argument("--rewrite", default="", help="comma-separated days: write the story again from the stored facts")
     a = ap.parse_args()
     try:
         with db.JobRun("daily_story") as r, db.connect() as conn:
-            if a.backfill:
+            if a.periods:
+                r.stats = backfill_periods(conn, dt.date.fromisoformat(a.until) if a.until else pacific_yesterday(), a.llm_weeks, a.llm_months)
+                db.log("daily_story periods:", r.stats)
+            elif a.rewrite:
+                r.stats = rewrite_stories(conn, [dt.date.fromisoformat(x) for x in a.rewrite.split(",") if x.strip()])
+                db.log("daily_story rewrite:", r.stats)
+            elif a.backfill:
                 until = dt.date.fromisoformat(a.until) if a.until else pacific_yesterday()
                 days = [dt.date.fromisoformat(x) for x in a.llm_days.split(",") if x.strip()]
                 r.stats = backfill(conn, dt.date.fromisoformat(a.since), until, days)

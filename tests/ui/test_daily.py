@@ -22,27 +22,30 @@ def goto(page, qs=""):
 
 def test_default_shows_the_newest_day_tldr_first_and_the_tables(page):
     goto(page)
-    expect(page.locator("h1")).to_have_text("Daily story")
-    expect(page.locator("#subnav a.navtab[aria-current=page]")).to_have_text("Daily story")
+    expect(page.locator("h1")).to_have_text("Story")
+    expect(page.locator("#subnav a.navtab[aria-current=page]")).to_have_text("Story")
     assert "Wed Nov 11, 2026" in page.locator("[data-testid=dly-day]").inner_text()
     tldr = page.locator("[data-testid=dly-tldr]").inner_text()
     assert tldr.startswith("TLDR:") and "NC ROAS" in tldr
     assert "Template" in page.locator("[data-testid=dly-source]").inner_text()
-    # headline row and the date-window columns
-    heads = page.locator("[data-testid=dly-metrics] thead th").all_inner_texts()
-    assert heads[:6] == ["Metric", "Day", "Same weekday, median of previous 4 weeks", "Change", "Previous 7 days", "z-score"]
-    roas = float(page.locator("[data-testid=dly-m-nc_roas]").inner_text())
+    # the detail is closed until asked for; headline tiles, the bar chart and the funnel are not
+    assert page.locator("details.dly-group[open]").count() == 0
+    assert page.locator("[data-testid=dly-tiles] .dly-tile").count() >= 5
+    assert page.locator("[data-testid=funnel-table] th[data-col]").count() == 17                       # 14 days, month to date, last 7, last 3
+    heads = page.locator("[data-testid=dly-metrics] thead th").all_text_contents()
+    assert heads == ["Metric", "This day", "Same weekday, previous 4 weeks", "Change", "Previous 7 days"]
+    roas = float(page.locator("[data-testid=dly-m-nc_roas]").text_content())
     assert 0.5 < roas < 1.5
-    # the decomposition ends with a total row equal to the sum of the terms
-    pts = [float(x) for x in page.locator("[data-testid=dly-decomp] tbody tr:not(.dly-sumrow) td:nth-child(4)").all_inner_texts()]
-    total = float(page.locator("[data-testid=dly-term-total]").inner_text())
-    assert abs(sum(pts) - total) < 0.15 * len(pts)                               # each term is rounded to 0.1 points
+    # the bars add up to the move named under them (each is rounded to 0.01)
+    bars = [float(x.replace("\u2212", "-")) for x in page.locator("[data-testid=dly-decomp] .dly-bvalue").all_inner_texts()]
+    moved = float(re.search(r"\(([+\u2212]?[\d.]+)\)", page.locator("[data-testid=dly-decomp-note]").inner_text()).group(1).replace("\u2212", "-"))
+    assert abs(sum(bars) - moved) < 0.006 * len(bars)
     # cuts, ledger, sources, scoreboard
     for tid in ("dly-cuttable-product", "dly-cuttable-structure", "dly-cuttable-cluster", "dly-ledger", "dly-klaviyo", "dly-google", "dly-amazon", "dly-scoreboard", "dly-movers"):
         assert page.locator(f"[data-testid={tid}]").count() == 1, tid
-    assert "Hair Thinning" in page.locator("[data-testid=dly-cuttable-cluster]").inner_text()
-    assert "Scaling / tROAS / 7-day click" in page.locator("[data-testid=dly-cuttable-structure]").inner_text()
-    assert "correlation, not cause" in page.locator("[data-testid=dly-score-note]").inner_text().lower()
+    assert "Hair Thinning" in page.locator("[data-testid=dly-cuttable-cluster]").text_content()
+    assert "Scaling / tROAS / 7-day click" in page.locator("[data-testid=dly-cuttable-structure]").text_content()
+    assert "correlation, not cause" in page.locator("[data-testid=dly-score-note]").text_content().lower()
     assert page.locator("[data-testid=dly-cannot] li").count() >= 3
     page.screenshot(path=str(SHOTS / "daily_desktop.png"), full_page=True)
 
@@ -84,3 +87,25 @@ def test_phone_width_never_scrolls_sideways(browser, base_url):
     p.screenshot(path=str(SHOTS / "daily_375.png"), full_page=True)
     c.close()
     assert not errs
+
+
+def test_weekly_and_monthly_switch_the_story_and_the_funnel(page):
+    goto(page)
+    page.locator("[data-testid=dly-view] [data-view=week]").click()
+    page.wait_for_function("() => location.search.includes('view=week')")
+    idle(page)
+    expect(page.locator("[data-testid=dly-day]")).to_have_text("Nov 9-11, 2026 (week so far)")
+    assert "Claude Fable 5.2" in page.locator("[data-testid=dly-source]").inner_text()
+    assert page.locator("[data-testid=dly-tiles]").inner_text().count("per day") == 2
+    expect(page.locator("[data-testid=funnel-table] thead th.funnel-picked .funnel-period")).to_have_text("Week of Nov 9")
+    page.screenshot(path=str(SHOTS / "story_week.png"), full_page=True)
+    page.locator("[data-testid=dly-period]").select_option("2026-11-02")
+    page.wait_for_function("() => location.search.includes('day=2026-11-02')")
+    idle(page)
+    expect(page.locator("[data-testid=dly-day]")).to_have_text("Nov 2-8, 2026")
+    page.locator("[data-testid=dly-view] [data-view=month]").click()
+    page.wait_for_function("() => location.search.includes('view=month')")
+    idle(page)
+    assert page.locator("[data-testid=dly-day]").inner_text().startswith("November 2026")
+    assert page.locator("[data-testid=funnel-table] th[data-col^=m0], [data-testid=funnel-table] th[data-col^=m1]").count() >= 11
+    page.screenshot(path=str(SHOTS / "story_month.png"), full_page=True)

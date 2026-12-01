@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import datetime as dt
 
+from etl.daily_story_math import log_decompose
+
 from .trends import MONTHS, pacific_today
+
+FIRST_DAY = dt.date(2026, 1, 1)              # funnel_daily starts here
 
 ACCOUNTS = {"all": ("Lonvera Main", "Lonvera BackUp"), "main": ("Lonvera Main",)}
 SUMS = ("spend", "impressions", "link_clicks", "landing_page_views", "add_to_carts", "nc_purchases", "nc_revenue")
@@ -44,25 +48,83 @@ def column(frame: dict, key: str, kind: str, label: str, a: dt.date, b: dt.date)
     return {"key": key, "kind": kind, "label": label, "from": a.isoformat(), "to": b.isoformat(), "range": _range_label(a, b), "complete": full, "m": m}
 
 
-def payload(conn, account: str, today: dt.date | None = None) -> dict:
+# NC-ROAS = (1000 / CPM) x CTR x click to page view x ATC rate x ATC to purchase x AOV, exactly (every other count cancels), so a move splits into these six steps.
+DRIVERS = (("cpm", "CPM", -1), ("ctr", "CTRs", 1), ("click_to_page_view", "Clicks To Page View", 1), ("atc_rate", "ATC Rate", 1), ("atc_to_purchase", "ATC / Purchase", 1), ("aov", "AOV", 1))
+GRAINS = ("day", "week", "month")
+PERIODS = {"day": 14, "week": 12}
+
+
+def drivers(cur: dict, prev: dict, label: str) -> dict:
+    """The move in NC-ROAS from prev to cur, in ROAS points per step (log shares of the exact product, so the six add up to the move). Which step moved, not why."""
+    r1, r0 = cur["m"]["nc_roas"], prev["m"]["nc_roas"]
+    res = None
+    if r1 is not None and r0 is not None:
+        res = log_decompose([(k, cur["m"][k], prev["m"][k], sign) for k, _, sign in DRIVERS])
+    terms = None
+    if res is not None:
+        total = res["total_log"]
+        terms = {t["name"]: ((r1 - r0) * t["log"] / total if total else 0.0) for t in res["terms"]}
+    return {"vs": label, "vs_from": prev["from"], "vs_to": prev["to"], "from_roas": r0, "to_roas": r1, "change": None if terms is None else r1 - r0, "terms": terms,
+            "biggest": None if not terms else max(terms, key=lambda k: abs(terms[k]))}
+
+
+def _month_end(a: dt.date) -> dt.date:
+    return (a.replace(day=1) + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
+
+
+def _periods(grain: str, end: dt.date, latest: dt.date) -> list[tuple]:
+    """[(key, label, from, to, full_to, prev_from, prev_to, vs_label)] of the history columns. An open period is compared with the same days of the one before;
+    the open month is compared with the full month before, as the month columns are (month to date carries the same-days comparison)."""
+    out = []
+    if grain == "month":
+        for mon in range(1, latest.month + 1):
+            a = dt.date(latest.year, mon, 1)
+            pb = a - dt.timedelta(days=1)
+            out.append((f"m{mon:02d}", f"{MONTHS[mon - 1]} {latest.year}", a, min(latest, _month_end(a)), _month_end(a), pb.replace(day=1), pb, f"{MONTHS[pb.month - 1]}"))
+    elif grain == "week":
+        last = end - dt.timedelta(days=end.weekday())
+        for i in range(PERIODS["week"] - 1, -1, -1):
+            a = last - dt.timedelta(days=7 * i)
+            b = min(latest, a + dt.timedelta(days=6))
+            out.append((f"w{a.isoformat()}", f"Week of {MONTHS[a.month - 1]} {a.day}", a, b, a + dt.timedelta(days=6), a - dt.timedelta(days=7), b - dt.timedelta(days=7), "week before"))
+    else:
+        for i in range(PERIODS["day"] - 1, -1, -1):
+            a = end - dt.timedelta(days=i)
+            out.append((f"d{a.isoformat()}", ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[a.weekday()], a, a, a, a - dt.timedelta(days=1), a - dt.timedelta(days=1), "day before"))
+    return out
+
+
+def payload(conn, account: str, today: dt.date | None = None, grain: str = "month", end: dt.date | None = None) -> dict:
     accounts = list(ACCOUNTS[account])
     yesterday = (today or pacific_today()) - dt.timedelta(days=1)
     last = conn.execute("SELECT max(day) AS d, max(loaded_at) AS at FROM funnel_daily WHERE day <= %s", (yesterday,)).fetchone()
     if not last["d"]:
-        return {"loaded": False, "columns": [], "account": account, "message": "The funnel has not loaded yet. It fills every night."}
-    end = last["d"]
-    first = dt.date(end.year, 1, 1)
-    lo = min(first, end - dt.timedelta(days=6))                               # the first week of January reaches into December
-    frame = {r["day"]: r for r in conn.execute(SQL, {"accounts": accounts, "a": lo, "b": end}).fetchall() if r["n"] == len(accounts)}
+        return {"loaded": False, "columns": [], "account": account, "grain": grain, "message": "The funnel has not loaded yet. It fills every night."}
+    latest = last["d"]
+    end = min(end or latest, latest)
+    lo = dt.date(latest.year - 1, 12, 1)                                       # earlier than any column or comparison; the table starts 2026-01-01
+    frame = {r["day"]: r for r in conn.execute(SQL, {"accounts": accounts, "a": lo, "b": latest}).fetchall() if r["n"] == len(accounts)}
     for r in frame.values():
         if r["n_nc"] != len(accounts):
             r["nc_purchases"] = r["nc_revenue"] = None
     cols = []
-    for mon in range(1, end.month + 1):
-        a = dt.date(end.year, mon, 1)
-        b = min(end, (a + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1))
-        cols.append(column(frame, f"m{mon:02d}", "month", f"{MONTHS[mon - 1]} {end.year}", a, b))
-    cols.append(column(frame, "mtd", "recent", "MTD", end.replace(day=1), end))
+
+    def add(key, kind, label, a, b, full_to, pa, pb, vs):
+        c = column(frame, key, kind, label, a, b)
+        c["closed"] = c["complete"] and b == full_to
+        c["drivers"] = drivers(c, column(frame, "prev", kind, vs, pa, pb), vs)
+        cols.append(c)
+
+    for key, label, a, b, full_to, pa, pb, vs in _periods(grain, end, latest):
+        if a < FIRST_DAY:
+            continue
+        add(key, "history", label, a, b, full_to, pa, pb, vs)
+    mstart = latest.replace(day=1)
+    pm_end = mstart - dt.timedelta(days=1)
+    pm_a = pm_end.replace(day=1)
+    add("mtd", "recent", "MTD", mstart, latest, latest, pm_a, min(pm_end, pm_a + (latest - mstart)), f"same days of {MONTHS[pm_a.month - 1]}")
     for n in (7, 3):
-        cols.append(column(frame, f"last{n}", "recent", f"Last {n} Days", end - dt.timedelta(days=n - 1), end))
-    return {"loaded": True, "account": account, "columns": cols, "through": end.isoformat(), "behind": end < yesterday, "loaded_at": last["at"]}
+        a = latest - dt.timedelta(days=n - 1)
+        add(f"last{n}", "recent", f"Last {n} Days", a, latest, latest, a - dt.timedelta(days=n), a - dt.timedelta(days=1), f"{n} days before")
+    return {"loaded": True, "account": account, "grain": grain, "columns": cols, "through": latest.isoformat(), "behind": latest < yesterday, "loaded_at": last["at"],
+            "driver_rows": [{"key": k, "label": label} for k, label, _ in DRIVERS]}

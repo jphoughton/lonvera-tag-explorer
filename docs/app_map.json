@@ -418,6 +418,10 @@
    "summary": "Pattern memory for the daily story: after each day, record the change types that showed that day and what the next 1-3 days did against their same-weekday"
   },
   {
+   "module": "etl.daily_story_periods",
+   "summary": "Weekly and monthly stories: the daily story's arithmetic over a whole period. Pure Python over a Panel (no database, no clock)."
+  },
+  {
    "module": "etl.daily_story_registry",
    "summary": "Metric registry for the daily story: every daily metric the story can use, its basis, unit, formula and the analytics view and columns it comes from."
   },
@@ -687,13 +691,6 @@
    "url_pattern": "/email",
    "page_function": "emailPage",
    "js_file": "app/static/js/pages/email.js",
-   "public": false,
-   "bare": false
-  },
-  {
-   "url_pattern": "/funnel",
-   "page_function": "funnelPage",
-   "js_file": "app/static/js/pages/funnel.js",
    "public": false,
    "bare": false
   },
@@ -1194,7 +1191,7 @@
    "endpoint": "api.funnel",
    "auth": "signed-in session or API key",
    "auth_exempt": false,
-   "summary": "Meta funnel by month of the year, month to date, last 7 and last 3 days (account=all|main); see app/funnel.py."
+   "summary": "Meta funnel by day, week or month (grain, end), then month to date, last 7 and last 3 days (account=all|main), each with what moved NC-ROAS; see app/funnel.py."
   },
   {
    "rule": "/api/google/rollup",

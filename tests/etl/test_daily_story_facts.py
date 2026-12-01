@@ -176,7 +176,7 @@ def test_generate_accepts_a_valid_model_answer(facts):
     nc = facts["metrics"]["nc_roas"]["value"]
     story = f"TLDR: NC ROAS was {nc:.2f}.\nCannot see: the Meta change log."
     out = N.generate(facts, caller=lambda s, u: _answer(story))
-    assert out["source"] == "llm" and out["model"] == "claude-sonnet-5-5" and out["story"] == story
+    assert out["source"] == "llm" and out["model"] == "claude-fable-5-2" and out["story"] == story
 
 
 def test_generate_falls_back_to_the_template_when_a_number_is_invented(facts):

@@ -115,6 +115,7 @@ LATE_COUNTRIES = {"public.nc_by_country_daily", "analytics.nc_by_country_daily"}
 LATE_PAGES = {"public.meta_pages", "public.meta_ad_pages", "analytics.meta_ad_pages", "analytics.meta_page_performance_daily"}
 # app-native line tags for Meta families without a tracker row: the table and analytics view of migration 285; comments (and the catalog) live in migration 285
 LATE_FAMTAGS = {"public.ad_family_line_tags", "analytics.family_line_tags"}
+LATE_PERIODS = ("public.daily_story_periods",)                                # comments live in migration 287
 LATE_FUNNELVIEW = ("public.funnel_daily",)                                    # comments live in migration 286
 PROJ_GROUPS = {"proj_feeds", "proj_engine"}
 SCHEMAS = ("public", "analytics")
@@ -438,6 +439,8 @@ def scope_of(r: dict, d=None) -> str:
         return "197"
     if r["name"] in LATE_MANUAL:
         return "199"
+    if r["name"] in LATE_PERIODS:
+        return "287"
     if r["name"] in LATE_FUNNELVIEW:
         return "286"
     if r["name"] in LATE_FAMTAGS:
@@ -628,7 +631,7 @@ def main(argv=None) -> int:
     g.add_argument("--write", action="store_true")
     g.add_argument("--check", action="store_true")
     g.add_argument("--problems", action="store_true")
-    g.add_argument("--comments", choices=("013", "015", "016", "190", "191", "192", "193", "196", "197", "199", "202", "203", "204", "205", "206", "207", "210", "220", "221", "230", "240", "242", "243", "245", "247", "249", "251", "253", "254", "255", "256", "274", "279", "285", "286", "all"))
+    g.add_argument("--comments", choices=("013", "015", "016", "190", "191", "192", "193", "196", "197", "199", "202", "203", "204", "205", "206", "207", "210", "220", "221", "230", "240", "242", "243", "245", "247", "249", "251", "253", "254", "255", "256", "274", "279", "285", "286", "287", "all"))
     g.add_argument("--catalog-sql", action="store_true")
     g.add_argument("--emit-migration", choices=sorted(MIGRATIONS))
     g.add_argument("--verify-live", action="store_true")

@@ -1,13 +1,22 @@
-/* funnel: Performance > Funnel (/funnel): metrics as rows, periods as columns. */
-.funnel-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; max-width: 100%; width: fit-content; }
+/* funnel: the Meta funnel table of the Story page: metrics as rows, periods as columns. Cell colours are set inline from the row's own scale. */
+.funnel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.funnel-head .dly-h2 { margin: 0; }
+.funnel-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; margin: 8px 0 4px; max-width: 100%; width: fit-content; }
 table.funnel-table { border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 table.funnel-table th, table.funnel-table td { padding: 5px 7px; white-space: nowrap; border-bottom: 1px solid var(--line-soft); }
-table.funnel-table tbody tr:last-child > * { border-bottom: 0; }
+table.funnel-table tbody:last-child tr:last-child > * { border-bottom: 0; }
 table.funnel-table thead th { background: var(--text); color: var(--panel); text-align: center; vertical-align: bottom; font-weight: 600; }
 table.funnel-table .funnel-period { display: block; }
 table.funnel-table .funnel-range { display: block; font-size: 12px; font-weight: 400; }
 table.funnel-table td { text-align: center; min-width: 76px; }
 table.funnel-table .funnel-metric { position: sticky; left: 0; z-index: 2; background: var(--panel); text-align: left; font-weight: 500; color: var(--text); box-shadow: 1px 0 0 var(--line); }
 table.funnel-table thead .funnel-metric { z-index: 3; background: var(--panel); }
-table.funnel-table tr.funnel-shaded td { background: var(--warn-bg); }
 table.funnel-table .funnel-split { border-left: 3px solid var(--text); }
+table.funnel-table tr.funnel-total th, table.funnel-table tr.funnel-total td { font-weight: 700; }
+table.funnel-table thead th.funnel-picked { background: var(--accent); color: var(--on-accent); }
+table.funnel-table td.funnel-picked { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent); }
+table.funnel-table tr.funnel-group th, table.funnel-table tr.funnel-group td { background: var(--head-bg); border-top: 2px solid var(--text); font-weight: 700; text-align: left; }
+table.funnel-table tr.funnel-group td { font-weight: 400; color: var(--muted); }
+table.funnel-table tr.funnel-vs td { color: var(--muted); font-size: 12px; white-space: normal; max-width: 92px; }
+table.funnel-table td.funnel-biggest { outline: 2px solid var(--text); outline-offset: -3px; font-weight: 700; }
+.funnel-key { max-width: 100ch; margin: 2px 0 0; }
