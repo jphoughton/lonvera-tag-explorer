@@ -435,7 +435,7 @@
   },
   {
    "module": "etl.funnel_daily",
-   "summary": "Funnel view data (/funnel): table funnel_daily, one row per day and Meta ad account from 2026-01-01."
+   "summary": "Funnel view data (/funnel): table funnel_daily, one row per day and Meta ad account from 2025-11-01."
   },
   {
    "module": "etl.inventory_snapshots",
