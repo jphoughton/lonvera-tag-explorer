@@ -14,7 +14,7 @@ from etl.daily_story_math import log_decompose
 
 from .trends import MONTHS, pacific_today
 
-FIRST_DAY = dt.date(2026, 1, 1)              # funnel_daily starts here
+FIRST_DAY = dt.date(2025, 11, 1)             # funnel_daily starts here (2026-01-01 until the two months before it were added)
 
 ACCOUNTS = {"all": ("Lonvera Main", "Lonvera BackUp"), "main": ("Lonvera Main",)}
 SUMS = ("spend", "impressions", "link_clicks", "landing_page_views", "add_to_carts", "nc_purchases", "nc_revenue")
@@ -130,12 +130,11 @@ def _month_end(a: dt.date) -> dt.date:
 
 
 def _periods(grain: str, end: dt.date, latest: dt.date) -> list[tuple]:
-    """[(key, label, from, to, full_to)] of the history columns."""
+    """[(key, label, from, to, full_to)] of the history columns. Month keys: m01..m12 for the latest year, m<year><month> (m202511) for an earlier one."""
     out = []
     if grain == "month":
-        for mon in range(1, latest.month + 1):
-            a = dt.date(latest.year, mon, 1)
-            out.append((f"m{mon:02d}", f"{MONTHS[mon - 1]} {latest.year}", a, min(latest, _month_end(a)), _month_end(a)))
+        for a in _months(latest):
+            out.append((f"m{a.month:02d}" if a.year == latest.year else f"m{a.year}{a.month:02d}", f"{MONTHS[a.month - 1]} {a.year}", a, min(latest, _month_end(a)), _month_end(a)))
     elif grain == "week":
         last = end - dt.timedelta(days=end.weekday())
         for i in range(PERIODS["week"] - 1, -1, -1):
@@ -148,14 +147,22 @@ def _periods(grain: str, end: dt.date, latest: dt.date) -> list[tuple]:
     return out
 
 
+def _months(latest: dt.date) -> list[dt.date]:
+    """First days of every month from FIRST_DAY's month to the latest day's month."""
+    out, a = [], FIRST_DAY.replace(day=1)
+    while a <= latest:
+        out.append(a)
+        a = (a + dt.timedelta(days=32)).replace(day=1)
+    return out
+
+
 def month_targets(frame: dict, latest: dt.date, spec: Spec | None = None) -> list[dict]:
-    """The whole, finished months of the year with an NC-ROAS: what a period can be measured against."""
+    """The whole, finished months with an NC-ROAS (from FIRST_DAY): what a period can be measured against."""
     out = []
-    for mon in range(1, latest.month + 1):
-        a = dt.date(latest.year, mon, 1)
+    for a in _months(latest):
         if _month_end(a) > latest:
             continue
-        c = column(frame, a.isoformat()[:7], "target", f"{MONTHS[mon - 1]} {latest.year}", a, _month_end(a), spec)
+        c = column(frame, a.isoformat()[:7], "target", f"{MONTHS[a.month - 1]} {a.year}", a, _month_end(a), spec)
         if c["m"]["nc_roas"] is not None:
             out.append(c)
     return out
@@ -231,7 +238,7 @@ def paid_payload(conn, platform: str, today: dt.date | None = None, grain: str =
     """The funnel card for platform = google | both: the same columns, impact and waterfall as the Meta card, on the basis in PLATFORM_INFO. No product or ad account split."""
     info = PLATFORM_INFO[platform]
     yesterday = (today or pacific_today()) - dt.timedelta(days=1)
-    lo = dt.date(yesterday.year - 1, 12, 1)
+    lo = FIRST_DAY
     frame, loaded = paid_frame(conn, platform, lo, yesterday)
     base = {"platform": platform, "account": "all", "grain": grain, "title": info["title"], "basis": info["basis"], "return_name": info["return_name"], "rows": PAID_ROWS, "product": None, "product_rows": [], "target_products": None, "driver_rows": [{"key": k, "label": label} for k, label, _ in PAID_DRIVERS]}
     if not frame:
@@ -271,7 +278,7 @@ def payload(conn, account: str, today: dt.date | None = None, grain: str = "mont
         return {"loaded": False, "columns": [], "account": account, "grain": grain, "message": "The funnel has not loaded yet. It fills every night."}
     latest = last["d"]
     end = min(end or latest, latest)
-    lo = dt.date(latest.year - 1, 12, 1)                                       # earlier than any column or comparison; the table starts 2026-01-01
+    lo = FIRST_DAY                                                             # the table starts here
     frame = {r["day"]: r for r in conn.execute(SQL, {"accounts": accounts, "a": lo, "b": latest}).fetchall() if r["n"] == len(accounts)}
     for r in frame.values():
         if r["n_nc"] != len(accounts):

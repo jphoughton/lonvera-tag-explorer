@@ -1,4 +1,4 @@
-"""Funnel view data (/funnel): table funnel_daily, one row per day and Meta ad account from 2026-01-01.
+"""Funnel view data (/funnel): table funnel_daily, one row per day and Meta ad account from 2025-11-01.
 
   * Meta (read-only Graph GETs, account level, one row per day): spend, impressions, link clicks, landing page views, adds to cart: the Ads Manager columns.
   * Upstack ad platform feed (/api/query-channel-details, campaign grain, Pacific days): channel.new_customer_purchases and channel.new_customer_purchases_value.
@@ -12,11 +12,11 @@
     Meta Ads or Google Ads, from Upstack /api/query. One definition for both platforms: the only add-to-cart figure Google has here (Google reports none of its own). It feeds the
     Google and Meta + Google views of the Story funnel; the Meta view keeps Meta's own numbers. Written in its own transaction after the Meta part, with its own gap check.
 
-Nightly the trailing 35 days are re-pulled and replaced (Meta and Upstack restate recent days); any gap since 2026-01-01 widens the window, so the first run
+Nightly the trailing 35 days are re-pulled and replaced (Meta and Upstack restate recent days); any gap since 2025-11-01 widens the window, so the first run
 backfills by itself. Both pulls finish before the one write transaction: a failure leaves the stored days as they were. Env: META_ACCESS_TOKEN, UPSTACK_API_KEY,
 UPSTACK_PIXEL_ID.
 
-    python -m etl.funnel_daily [--since 2026-01-01] [--until YYYY-MM-DD] [--days 35] [--dry-run] [--pixel-only]
+    python -m etl.funnel_daily [--since 2025-11-01] [--until YYYY-MM-DD] [--days 35] [--dry-run] [--pixel-only]
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ import time
 from . import db, meta_api, upstack_api
 from .resolver import pick_atc, pick_clicks, pick_lpv
 
-FIRST_DAY = dt.date(2026, 1, 1)
+FIRST_DAY = dt.date(2025, 11, 1)
 DAYS = 35
 ACTIVE_SPEND = 500                     # a day with more account spend than this and no feed row at all is "not covered", not "no purchases"
 FIELDS = "spend,impressions,inline_link_clicks,actions"

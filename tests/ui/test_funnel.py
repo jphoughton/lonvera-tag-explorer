@@ -25,7 +25,8 @@ def test_old_address_opens_the_monthly_story_with_rows_and_columns_in_order(page
     expect(page.locator("#subnav a.navtab[aria-current=page]")).to_have_text("Story")
     assert [x.inner_text() for x in page.locator("[data-testid=funnel-table] tbody:first-of-type th").all()] == LABELS
     cols = [x.get_attribute("data-col") for x in page.locator("[data-testid=funnel-table] thead th[data-col]").all()]
-    assert cols == [f"m{i:02d}" for i in range(1, 12)] + ["mtd", "last7", "last3"]
+    assert cols == ["m202511", "m202512"] + [f"m{i:02d}" for i in range(1, 12)] + ["mtd", "last7", "last3"]          # the two months of 2025 come first, keyed with their year
+    expect(page.locator("[data-testid=funnel-table] th[data-col=m202512] .funnel-period")).to_have_text("Dec 2025")
     expect(cell(page, "spend", "last3")).to_have_text("$330")
     expect(page.locator("[data-testid=funnel-table] th[data-col=last7] .funnel-range")).to_have_text("Nov 3-9")
     page.screenshot(path=str(SHOTS / "funnel_1440.png"), full_page=True)
