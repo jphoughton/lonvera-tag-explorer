@@ -36,7 +36,11 @@ def test_default_shows_the_newest_day_tldr_first_and_the_tables(page):
     assert heads == ["Metric", "This day", "Same weekday, previous 4 weeks", "Change", "Previous 7 days"]
     roas = float(page.locator("[data-testid=dly-m-nc_roas]").text_content())
     assert 0.5 < roas < 1.5
-    # the bars add up to the move named under them (each is rounded to 0.01)
+    # the top chart is measured against the funnel's target month, and says what the text above it compares with
+    assert "against Apr 2026" in page.locator(".dly-section h2").first.inner_text()
+    assert "Apr 2026 0.90" in page.locator("[data-testid=dly-decomp-note]").inner_text()
+    assert "same weekday" in page.locator("[data-testid=dly-decomp-basis]").inner_text()
+    # the bars add up to the gap named under them (each is rounded to 0.01)
     bars = [float(x.replace("\u2212", "-")) for x in page.locator("[data-testid=dly-decomp] .dly-bvalue").all_inner_texts()]
     moved = float(re.search(r"\(([+\u2212]?[\d.]+)\)", page.locator("[data-testid=dly-decomp-note]").inner_text()).group(1).replace("\u2212", "-"))
     assert abs(sum(bars) - moved) < 0.006 * len(bars)

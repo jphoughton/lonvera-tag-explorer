@@ -55,3 +55,15 @@ def test_stories_are_written_by_fable_and_numbers_are_checked():
     assert out["source"] == "llm" and out["model"] == "claude-fable-5-2" and "a week's ad performance" in seen["system"] and "yesterday's" not in seen["system"]
     bad = PS.write_story(f, True, caller=lambda s, u: json.dumps({"headline": "x", "story": "TLDR: return was 987654.\nCannot see: promotions."}))
     assert bad["source"] == "template" and "not in the facts" in bad["note"]
+
+
+def test_top_chart_against_a_target_month_adds_up_exactly():
+    from app import daily_story as V
+    f = PS.compute_facts(make_panel(with_ic=True), "week", D(2026, 11, 4), D(2026, 11, 11))
+    month = {"sums": {"spend": 90000.0, "impressions": 3000000.0, "link_clicks": 66000.0, "landing_page_views": 50000.0, "add_to_carts": 5600.0}}
+    got = V.against_target(f["decomposition"], month, 5000.0, 85500.0, 1200.0)
+    assert abs(got["base"] - 85500 / 95000) < 1e-12 and abs(got["day"] - f["metrics"]["nc_roas"]["value"]) < 1e-9
+    assert [t["name"] for t in got["terms"]] == [n for n, _ in V.TARGET_STEPS]                              # the two checkout steps are folded into one
+    assert abs(sum(t["pct_points"] * got["base"] for t in got["terms"]) - (got["day"] - got["base"])) < 1e-9
+    assert V.against_target(f["decomposition"], month, None, 85500.0, 1200.0) is None                      # a missing figure is never filled in
+    assert V.against_target(None, month, 5000.0, 85500.0, 1200.0) is None
