@@ -61,3 +61,6 @@ details.dly-group > summary { cursor: pointer; font-weight: 650; padding: 5px 0;
   .dly-bar .dly-track { grid-column: 1 / -1; grid-row: 3; }
   .dly-bar .dly-bvalue { grid-column: 2; grid-row: 1; }
 }
+.dly-context { margin: 10px 0 0; border-top: 1px solid var(--line-soft); padding-top: 6px; }
+.dly-context p { margin: 3px 0; }
+.dly-context a { white-space: nowrap; }

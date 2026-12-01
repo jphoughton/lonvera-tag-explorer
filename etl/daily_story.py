@@ -16,6 +16,7 @@ import json
 import math
 import sys
 
+from . import story_context as SC
 from . import daily_story_events as EV, daily_story_facts as F, daily_story_math as M, daily_story_narrative as N, daily_story_periods as PS, daily_story_registry as REG, db
 from .daily_story_panel import BREAKDOWN_START, SHOPIFY_START, START, Panel, load
 
@@ -153,11 +154,23 @@ def summarise(facts: dict) -> str:
 
 # ------------------------------------------------------------------------------------------------------------------------------------ run
 
+def day_context(conn, d: dt.date, facts: dict, web: bool) -> dict:
+    base = [dt.date.fromisoformat(x) for x in (facts.get("windows") or {}).get("baseline_same_weekday", [])]
+    return SC.build(conn, "day", [d], base, web=web)
+
+
+def period_context(conn, facts: dict, web: bool) -> dict:
+    a, b = dt.date.fromisoformat(facts["start"]), dt.date.fromisoformat(facts["end"])
+    return SC.build(conn, facts["kind"], PS.day_range(a, b), PS.baseline_candidates(facts["kind"], a, b, facts["closed"]), web=web)
+
+
 def run_day(conn, d: dt.date, *, use_llm: bool = True, dry_run: bool = False, panel: Panel | None = None) -> dict:
     """Facts + story for one day. The panel is loaded for d - 40 days .. d unless given (backfill passes its own)."""
     own = panel is None
     panel = panel or load(conn, max(START, d - dt.timedelta(days=40)), d)
     facts = compute_facts(panel, d)
+    if facts["readiness"]["ready"]:
+        facts["context"] = day_context(conn, d, facts, use_llm)
     if use_llm:
         story = N.generate(facts)
     else:
@@ -208,6 +221,7 @@ def run_periods(conn, d: dt.date, kinds, use_llm: bool = True, panel: Panel | No
     out = {}
     for kind in kinds:
         facts = PS.compute_facts(panel, kind, d, d, memo)
+        facts["context"] = period_context(conn, facts, use_llm)
         story = PS.write_story(facts, use_llm)
         store_period(conn, facts, story)
         conn.commit()
@@ -228,6 +242,7 @@ def backfill_periods(conn, until: dt.date, llm_weeks: int = 0, llm_months: bool 
         for i, a in enumerate(starts):
             facts = PS.compute_facts(panel, kind, a, min(until, PS.bounds(kind, a)[1]), memo)
             use = (kind == "week" and i < llm_weeks) or (kind == "month" and llm_months)
+            facts["context"] = period_context(conn, facts, use)
             story = PS.write_story(facts, use)
             store_period(conn, facts, story)
             conn.commit()
@@ -245,8 +260,12 @@ def rewrite_stories(conn, days: list[dt.date], log=db.log) -> dict:
         if r is None:
             done["missing"] += 1
             continue
-        story = N.generate(r[0])
+        facts = r[0]
+        if facts.get("readiness", {}).get("ready"):
+            facts["context"] = day_context(conn, d, facts, True)     # outside context is added to the stored facts; no stored number is recomputed
+        story = N.generate(facts)
         if story["source"] == "llm":                      # never replace a stored story with a fallback template
+            store_facts(conn, d, facts)
             store_story(conn, d, story)
             conn.commit()
         done[story["source"]] += 1

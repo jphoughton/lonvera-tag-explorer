@@ -590,6 +590,10 @@
    "summary": "Refresh meta_ads from Graph on every run: effective_status (for every ad with delivery in the last 60 days and every ad whose stored status is not"
   },
   {
+   "module": "etl.story_context",
+   "summary": "What was going on outside the account, for the story writer:"
+  },
+  {
    "module": "etl.ticket_tags",
    "summary": "Tag the tickets that were added with only a name, a vendor and a brief (docs/CREATIVE_PRIORITIES.md, Ticket contract)."
   },

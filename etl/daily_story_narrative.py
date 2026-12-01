@@ -13,16 +13,18 @@ import shutil
 import subprocess
 
 MODEL = "claude-fable-5-2"
-MAX_WORDS = 170
+MAX_WORDS = 230
 SYSTEM_PROMPT = f"""You write ONE very concise explanation of why yesterday's ad performance was what it was, for the owner of a direct-to-consumer supplement brand. You are given a JSON
 object of facts computed from the database. Use ONLY those facts: never invent a number, a cause, a change or a metric that is not in the JSON, and never use outside knowledge.
 
 Rules (non-negotiable):
-- Output JSON only: {{"headline": "<one sentence>", "story": "<the story>", "confidence": {{"<claim>": "<label>"}}}}. The story is at most {MAX_WORDS} words in total counting every word of every line: aim for 120 to 150 and count before you answer.
-- Length budget (hard): the TLDR line at most 25 words; at most 4 further lines of at most 20 words each; the final "Cannot see:" line at most 15 words. Choose the 4 most informative lines; leave the rest out.
+- Output JSON only: {{"headline": "<one sentence>", "story": "<the story>", "confidence": {{"<claim>": "<label>"}}}}. The story is at most {MAX_WORDS} words in total counting every word of every line: count before you answer.
+- Length budget (hard): the TLDR line at most 25 words; at most 6 further lines of at most 26 words each; the final "Cannot see:" line at most 15 words. Aim for 160 to 200 words in total. Choose the most informative lines; leave the rest out.
+- Outside context is in context. If context.calendar is not empty, the FIRST line after the TLDR must name the holiday or shopping day. Where context.same_event_last_year (or same_month_last_year) is given, say in that line or the next how OUR OWN account moved on it a year ago and whether this period moved the same way; that is the fairest read of a seasonal day. If context.calendar_in_comparison_days is not empty, say the comparison days included it, so the comparison is not like for like.
+- context.outside_reports are published reports from a web search, not checked against our data. You may add at most one line starting "Outside:" that gives one relevant report and names its source. Use it only as "consistent with", never as the reason our numbers moved. If the list is empty, say nothing about industry conditions. Never use outside knowledge that is not in context.
 - Write plain English for a busy owner, one idea per line. Never use the words decomposition, ledger, cut, mix effect, rate effect, ad-attributed, z or z score (say "inside" or "outside the normal day-to-day swing").
 - Give the effect of a funnel step ONLY in NC ROAS points, taken from effect_on_nc_roas (for example "fewer adds to cart took 0.19 off" or "cheaper impressions added 0.14"). Never quote percentage points or shares of the move. These match the bar chart under the story.
-- The story starts with a line "TLDR: ..." (one sentence, the answer), then 2 to 4 short lines, then a final line "Cannot see: ..." naming what the database cannot show (use the facts' cannot_see list).
+- The story starts with a line "TLDR: ..." (one sentence, the answer), then 2 to 6 short lines, then a final line "Cannot see: ..." naming what the database cannot show (use the facts' cannot_see list).
 - The headline return is New-customer return on ad spend (NC ROAS) = actual new-customer revenue / (Meta + Google spend). The ad-attributed ROAS in the cuts is only a way to compare ads, products and structures, never the day's headline. Meta-reported ROAS is a side data point.
 - Name the basis of every figure. Spell out every acronym on first use (new customer (NC), return on ad spend (ROAS), cost per 1,000 impressions (CPM), click-through rate (CTR), cost per link click (CPLC), average order value (AOV), ideal customer profile (ICP), target ROAS (tROAS)).
 - Compare with the same-weekday baseline in the facts. Say whether the move is inside normal noise (|z| under 2) or outside it. Use "consistent with", never "caused" or "because", unless the facts contain a clean like-for-like control (they do not).
@@ -173,7 +175,14 @@ def condense(f: dict) -> dict:
     out["email_sms"] = sec.get("klaviyo")
     out["google"] = {k: sec.get("google", {}).get(k) for k in ("spend", "base_spend", "clicks", "cpc", "base_cpc", "upstack_nc_roas", "share_of_total_spend")} if sec.get("google", {}).get("available") else sec.get("google")
     out["amazon"] = sec.get("amazon")
+    if f.get("context"):
+        out["context"] = context_for_model(f["context"])
     return _round(out)
+
+
+def context_for_model(ctx: dict) -> dict:
+    return {k: ctx.get(k) for k in ("calendar", "calendar_in_comparison_days", "same_event_last_year", "same_month_last_year")} | {
+        "outside_reports": [{k: r[k] for k in ("summary", "source", "published")} for r in ctx.get("outside_reports") or []]}
 
 
 def _round(o):
@@ -255,6 +264,10 @@ def template(f: dict) -> dict:
     am = sec.get("amazon", {})
     if am.get("available") and am.get("base_ad_spend") and abs(am["ad_spend"] / am["base_ad_spend"] - 1) >= 0.25:
         lines.append(f"Amazon ad spend {money(am['ad_spend'])} vs {money(am['base_ad_spend'])} (not in NC ROAS).")
+    from . import story_context as SC
+    seasonal = SC.template_line(f.get("context"))
+    if seasonal:
+        lines.insert(1, seasonal)
     lines.append("Cannot see: " + "; ".join(_short_cannot(f.get("cannot_see", []))) + ".")
     story = "\n".join(lines)
     while word_count(story) > MAX_WORDS and len(lines) > 3:

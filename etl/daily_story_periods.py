@@ -154,6 +154,8 @@ def condense(f: dict) -> dict:
         out["top_ad_movers"] = [{"name": r["name"], "cluster": r["cluster"], "format": r["format"], "spend": r["spend"], "roas": r["attr_roas"], "base_roas": r["base_attr_roas"], "effect_points": r["total"]} for r in mv["rows"][:4]]
     out["changes"] = [{"first_day": c["first_day"], "what": c["label"], "detail": c["detail"]} for c in sorted(f.get("changes") or [], key=lambda c: -(c["share_of_D_meta_spend"] or 0))[:14]]
     out["google_and_email_per_day"] = f.get("sections")
+    if f.get("context"):
+        out["context"] = N.context_for_model(f["context"])
     return N._round(out)
 
 
@@ -180,6 +182,10 @@ def template(f: dict) -> dict:
     if mv and mv["rows"]:
         r = mv["rows"][0]
         lines.append(f"Top ad mover: {r['name'][:40]} ({r['cluster']}), {N.pct(r['share'], 0)} of spend vs {N.pct(r['base_share'], 0)}.")
+    from . import story_context as SC
+    seasonal = SC.template_line(f.get("context"))
+    if seasonal:
+        lines.insert(1, seasonal)
     lines.append("Cannot see: " + "; ".join(N._short_cannot(f["cannot_see"], 2)) + ".")
     return {"headline": tl.replace("TLDR: ", "", 1), "story": "\n".join(lines), "cannot_see": f["cannot_see"],
             "confidence": {"move": noise, "drivers": "exact arithmetic; shows which terms moved, not why", "cause": "not established: no randomized holdout or clean control"}}
