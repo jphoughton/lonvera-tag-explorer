@@ -1,4 +1,4 @@
-"""Daily story (/daily, /api/daily-story): the stored story and facts of one day, the days that have one, and the pattern scoreboard. Read-only: everything is
+"""Story (/daily, /api/daily-story?view=day|week|month): the stored story and facts of one day, week or month; for a day, the days that have one, and the pattern scoreboard. Read-only: everything is
 computed nightly by etl/daily_story.py and stored in daily_story, daily_story_facts and daily_story_patterns (docs/DAILY_STORY.md).
 
 Answers 200 with available=false and the reason when the tables are empty or the migration has not run, so the page can say so instead of failing.
@@ -30,7 +30,33 @@ def scoreboard(conn, limit: int = SCOREBOARD_LIMIT) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def build_period(conn, kind: str, args) -> dict:
+    """The weekly or monthly story: the period holding ?day= (default the newest), and the list of periods held."""
+    day = _date(args)
+    if not conn.execute("SELECT to_regclass('public.daily_story_periods') AS t").fetchone()["t"]:
+        return {"available": False, "view": kind, "reason": f"The {kind}ly stories do not exist yet (migration 287)."}
+    held = conn.execute("SELECT start_day, end_day, source, facts->'readiness'->>'ready' AS ready, facts->>'label' AS label FROM daily_story_periods WHERE kind = %s ORDER BY start_day DESC LIMIT 120", (kind,)).fetchall()
+    if not held:
+        return {"available": False, "view": kind, "reason": f"No {kind}ly story has been computed yet."}
+    if day is None:
+        picked = held[0]["start_day"]
+    else:
+        picked = day - dt.timedelta(days=day.weekday()) if kind == "week" else day.replace(day=1)
+    r = conn.execute("SELECT start_day, end_day, facts, headline, story, confidence, cannot_see, model, source, note, created_at FROM daily_story_periods WHERE kind = %s AND start_day = %s", (kind, picked)).fetchone()
+    if r is None:
+        raise q.ApiError(404, f"no {kind}ly story for {picked.isoformat()} (held: {held[-1]['start_day'].isoformat()} to {held[0]['start_day'].isoformat()})")
+    return {"available": True, "view": kind, "start": r["start_day"].isoformat(), "end": r["end_day"].isoformat(),
+            "periods": [{"start": h["start_day"].isoformat(), "end": h["end_day"].isoformat(), "label": h["label"], "ready": h["ready"] == "true"} for h in held],
+            "story": {"headline": r["headline"], "story": r["story"], "confidence": r["confidence"], "cannot_see": r["cannot_see"], "model": r["model"], "source": r["source"], "note": r["note"], "written_at": r["created_at"].isoformat()},
+            "facts": r["facts"]}
+
+
 def build(conn, args) -> dict:
+    view = args.get("view") or "day"
+    if view in ("week", "month"):
+        return build_period(conn, view, args)
+    if view != "day":
+        raise q.ApiError(400, "view must be day, week or month")
     day = _date(args)
     have = conn.execute("SELECT to_regclass('public.daily_story_facts') AS t").fetchone()["t"]
     if not have:

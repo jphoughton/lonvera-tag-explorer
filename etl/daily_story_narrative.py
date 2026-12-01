@@ -1,7 +1,7 @@
 """The daily story text: a deterministic template built from the facts, and an optional model-written version that is only accepted when every number in it can be
 found in the facts. The model never touches the database: it receives a condensed copy of the facts JSON and nothing else.
 
-Backends for the model step, in order: ANTHROPIC_API_KEY (Messages API, model claude-sonnet-5-5), then the headless `claude -p` CLI on CLAUDE_CODE_OAUTH_TOKEN (the same
+Backends for the model step, in order: ANTHROPIC_API_KEY (Messages API, model claude-fable-5-2), then the headless `claude -p` CLI on CLAUDE_CODE_OAUTH_TOKEN (the same
 route etl.auto_tag uses), else the template. DAILY_STORY_LLM=0 turns the model off; api | cli forces one backend. A rejected or failed model answer falls back to the template.
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ import re
 import shutil
 import subprocess
 
-MODEL = "claude-sonnet-5-5"
+MODEL = "claude-fable-5-2"
 MAX_WORDS = 170
 SYSTEM_PROMPT = f"""You write ONE very concise explanation of why yesterday's ad performance was what it was, for the owner of a direct-to-consumer supplement brand. You are given a JSON
 object of facts computed from the database. Use ONLY those facts: never invent a number, a cause, a change or a metric that is not in the JSON, and never use outside knowledge.
@@ -315,19 +315,20 @@ def _parse(text: str) -> dict:
     return o
 
 
-def generate(facts: dict, caller=None) -> dict:
+def generate(facts: dict, caller=None, *, template_fn=None, condense_fn=None, system: str | None = None) -> dict:
     """The story for these facts: the model's when it is available and passes validation, else the template. Returns {headline, story, confidence, cannot_see, model, source, note}."""
-    tpl = template(facts)
+    tpl = (template_fn or template)(facts)
+    system = system or SYSTEM_PROMPT
     be = backend() if caller is None else "injected"
     if facts.get("readiness", {}).get("ready") is False or be is None:
         return {**tpl, "model": None, "source": "template", "note": "model step off (set ANTHROPIC_API_KEY on the etl service, or CLAUDE_CODE_OAUTH_TOKEN with the claude CLI)" if be is None else "data not ready"}
-    user = json.dumps(condense(facts), default=str, separators=(",", ":"))
+    user = json.dumps((condense_fn or condense)(facts), default=str, separators=(",", ":"))
     fn = caller or (_call_api if be == "api" else _call_cli)
     err = ""
     for attempt in range(3):
         try:
             prompt = user if not err else user + f"\n\nYour previous answer was rejected: {err}. Fix it and answer with the JSON only."
-            o = _parse(fn(SYSTEM_PROMPT, prompt))
+            o = _parse(fn(system, prompt))
             if word_count(o["story"]) > MAX_WORDS:
                 err = f"the story had {word_count(o['story'])} words, the limit is {MAX_WORDS}: cut at least {word_count(o['story']) - 140} words (drop the least important line) and stay under 150"
                 continue

@@ -30703,6 +30703,104 @@
    ]
   },
   {
+   "name": "public.daily_story_periods",
+   "schema": "public",
+   "relation": "daily_story_periods",
+   "kind": "table",
+   "group": "meta",
+   "purpose": "Weekly and monthly stories of the Story page: per ISO week and calendar month, the facts (headline NC ROAS = actual new-customer revenue / (Meta + Google spend), exact decomposition, cuts) and the story written from them.",
+   "grain": "one row per (kind, start_day)",
+   "primary_key": [
+    "kind",
+    "start_day"
+   ],
+   "foreign_keys": [],
+   "source": "etl.daily_story (etl/daily_story_periods.py), the same panel as the daily story; text by claude-fable-5-2 or the deterministic template",
+   "refresh": "nightly with the daily story: the week and month holding yesterday are rewritten until they close",
+   "coverage": "weeks and months from 2026-05; a period with no earlier period to compare with says so",
+   "caveats": [
+    "Not the Meta NC-ROAS of funnel_daily (a different basis).",
+    "An open period compares like for like (same weekdays, or the same number of days of the previous month). Which step moved, not why: no cause is established."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "kind",
+     "type": "text",
+     "nullable": false,
+     "description": "'week' | 'month'."
+    },
+    {
+     "name": "start_day",
+     "type": "date",
+     "nullable": false,
+     "description": "Monday of the week or first of the month."
+    },
+    {
+     "name": "end_day",
+     "type": "date",
+     "nullable": false,
+     "description": "Last day the facts cover."
+    },
+    {
+     "name": "facts",
+     "type": "jsonb",
+     "nullable": false,
+     "description": "Facts the story was written from."
+    },
+    {
+     "name": "headline",
+     "type": "text",
+     "nullable": false,
+     "description": "One sentence."
+    },
+    {
+     "name": "story",
+     "type": "text",
+     "nullable": false,
+     "description": "The story text."
+    },
+    {
+     "name": "confidence",
+     "type": "jsonb",
+     "nullable": false,
+     "description": "Confidence per claim."
+    },
+    {
+     "name": "cannot_see",
+     "type": "jsonb",
+     "nullable": false,
+     "description": "What the database cannot show."
+    },
+    {
+     "name": "model",
+     "type": "text",
+     "nullable": true,
+     "description": "Model that wrote the text, NULL for the template."
+    },
+    {
+     "name": "source",
+     "type": "text",
+     "nullable": false,
+     "description": "'llm' | 'template'."
+    },
+    {
+     "name": "note",
+     "type": "text",
+     "nullable": false,
+     "description": "Why the template was used, if it was."
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When written."
+    }
+   ],
+   "examples": []
+  },
+  {
    "name": "public.funnel_daily",
    "schema": "public",
    "relation": "funnel_daily",

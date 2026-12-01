@@ -9,6 +9,7 @@ from flask import jsonify, request
 from app import funnel as F
 
 LAST = dt.date(2026, 11, 9)
+# month-to-month differences so the colour scale and the drivers have something to show: November's cost per 1,000 impressions and adds to cart move
 PER = {"Lonvera Main": dict(spend=100, impressions=2000, link_clicks=40, landing_page_views=30, add_to_carts=6, nc_purchases=2, nc_revenue=150),
        "Lonvera BackUp": dict(spend=10, impressions=500, link_clicks=5, landing_page_views=4, add_to_carts=1, nc_purchases=0, nc_revenue=0)}
 
@@ -32,7 +33,12 @@ class FakeConn:
         while d <= params["b"]:
             if d >= params["a"]:
                 n = len(params["accounts"])
-                out.append({"day": d, "n": n, "n_nc": n, **{k: sum(PER[a][k] for a in params["accounts"]) for k in F.SUMS}})
+                row = {k: sum(PER[a][k] for a in params["accounts"]) for k in F.SUMS}
+                row["impressions"] += d.month * 20
+                row["add_to_carts"] += d.month % 3
+                if d.month == 2:
+                    row["nc_revenue"] += 10                      # February moves NC-ROAS (through average order value)
+                out.append({"day": d, "n": n, "n_nc": n, **row})
             d += dt.timedelta(days=1)
         return _Res(out)
 
@@ -45,4 +51,5 @@ def register(app, deps):
         account = request.args.get("account", "all")
         if account not in F.ACCOUNTS:
             raise Bad("account must be all or main")
-        return jsonify(F.payload(FakeConn(), account, today=LAST + dt.timedelta(days=1)))
+        end = request.args.get("end")
+        return jsonify(F.payload(FakeConn(), account, today=LAST + dt.timedelta(days=1), grain=request.args.get("grain", "month"), end=dt.date.fromisoformat(end) if end else None))

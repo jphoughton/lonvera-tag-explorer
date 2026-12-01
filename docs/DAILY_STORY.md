@@ -1,6 +1,6 @@
 # Daily story
 
-Every morning one very concise explanation (170 words or fewer) of why yesterday's performance was what it was, built from every daily metric in the database, plus a pattern memory that judges patterns over time. Page `/daily`, API `/api/daily-story?day=YYYY-MM-DD`, analytics views `daily_story`, `daily_story_facts`, `daily_story_patterns`, `daily_story_pattern_scoreboard`, `daily_story_metric_registry` (domain `story`).
+Every morning one very concise explanation (170 words or fewer) of why yesterday's performance was what it was, built from every daily metric in the database, plus a pattern memory that judges patterns over time. Page `/daily` (tab "Story"), API `/api/daily-story?day=YYYY-MM-DD`, analytics views `daily_story`, `daily_story_facts`, `daily_story_patterns`, `daily_story_pattern_scoreboard`, `daily_story_metric_registry` (domain `story`).
 
 ## Definitions (Josh's rules)
 
@@ -15,9 +15,13 @@ Every morning one very concise explanation (170 words or fewer) of why yesterday
 
 `etl/daily_story_math.py` (arithmetic), `_registry.py` (metric registry), `_panel.py` (loads the data), `_facts.py` (metrics, decomposition, cuts, source sections), `_events.py` (change ledger; reads `meta_change_ledger` when it exists, else detects changes from the daily tables), `_narrative.py` (template, model step, number validation), `_patterns.py` (pattern memory), `daily_story.py` (job). Nightly: `scripts/deploy/run_etl.sh` runs `python -m etl.daily_story` after Klaviyo (non-fatal, etl_runs job `daily_story`). `deliver(story)` is an empty hook: Slack or email is not chosen yet.
 
+## Weekly and monthly
+
+`etl/daily_story_periods.py`, table `daily_story_periods`, `/api/daily-story?view=week|month&day=D`. Week = ISO week against the same weekdays of the previous four weeks; month = calendar month against the full previous month once closed, else the same number of days of it. Totals are per day. A noise range is given only for a closed week with six or more full weeks before it. The nightly job rewrites the week and month holding yesterday. Backfill: `python -m etl.daily_story --periods --llm-weeks 8 --llm-months`; `--rewrite D1,D2` writes day stories again from their stored facts. The page also carries the Meta funnel (`/api/funnel`, `app/funnel.py`) with what moved its NC-ROAS per column: a different NC-ROAS basis from the story headline.
+
 ## Model step
 
-Order: `ANTHROPIC_API_KEY` (Messages API, `claude-sonnet-5-5`), else the headless `claude -p` CLI on `CLAUDE_CODE_OAUTH_TOKEN` (the route `etl.auto_tag` uses), else the deterministic template. `DAILY_STORY_LLM=0` turns it off. The model sees a condensed copy of the facts only; every number in its answer must be found in the facts or the template is stored instead (daily_story.note says why).
+Order: `ANTHROPIC_API_KEY` (Messages API, `claude-fable-5-2`), else the headless `claude -p` CLI on `CLAUDE_CODE_OAUTH_TOKEN` (the route `etl.auto_tag` uses), else the deterministic template. `DAILY_STORY_LLM=0` turns it off. The model sees a condensed copy of the facts only; every number in its answer must be found in the facts or the template is stored instead (daily_story.note says why).
 
 ## Commands
 

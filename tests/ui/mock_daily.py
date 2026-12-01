@@ -11,7 +11,7 @@ from flask import jsonify, request
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from etl import daily_story as DS, daily_story_narrative as N, daily_story_registry as REG   # noqa: E402
+from etl import daily_story as DS, daily_story_narrative as N, daily_story_periods as PS, daily_story_registry as REG   # noqa: E402
 from tests.daily_story_fixture import D1, make_panel                                         # noqa: E402
 
 _CACHE: dict = {}
@@ -32,6 +32,20 @@ def _payload(day: dt.date):
             "facts": f, "scoreboard": sb, "registry": [{"metric_key": r["key"], "label": r["label"], "unit": r["unit"], "basis": r["basis"]} for r in REG.REGISTRY]}
 
 
+def _period(view: str, day: dt.date):
+    if "p" not in _CACHE:
+        _CACHE["p"] = make_panel()
+    f = PS.compute_facts(_CACHE["p"], view, day, D1)
+    s = PS.template(f)
+    starts, cursor = [], D1
+    for _ in range(3):
+        starts.append(PS.bounds(view, cursor)[0])
+        cursor = starts[-1] - dt.timedelta(days=1)
+    periods = [{"start": a.isoformat(), "end": min(D1, PS.bounds(view, a)[1]).isoformat(), "label": PS.span_label(a, min(D1, PS.bounds(view, a)[1])), "ready": True} for a in starts]
+    return {"available": True, "view": view, "start": f["start"], "end": f["end"], "periods": periods,
+            "story": {"headline": s["headline"], "story": s["story"], "confidence": s["confidence"], "cannot_see": s["cannot_see"], "model": "claude-fable-5-2", "source": "llm", "note": "", "written_at": "2026-11-12T13:40:00+00:00"}, "facts": f}
+
+
 def register(app, deps):
     Bad = deps["Bad"]
 
@@ -44,6 +58,9 @@ def register(app, deps):
             day = dt.date.fromisoformat(v) if v else D1
         except ValueError:
             raise Bad("day must be a date like 2026-11-11")
+        view = request.args.get("view") or "day"
+        if view in ("week", "month"):
+            return jsonify(_period(view, day))
         if not (D1 - dt.timedelta(days=59) <= day <= D1):
             return jsonify(error=f"no daily story for {day.isoformat()}"), 404
         return jsonify(_payload(day))

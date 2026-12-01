@@ -90,11 +90,18 @@ def no_attribution_products():
 
 @bp.get("/api/funnel")
 def funnel():
-    """Meta funnel by month of the year, month to date, last 7 and last 3 days (account=all|main); see app/funnel.py."""
+    """Meta funnel by day, week or month (grain, end), then month to date, last 7 and last 3 days (account=all|main), each with what moved NC-ROAS; see app/funnel.py."""
     account = request.args.get("account", "all")
     if account not in fnl.ACCOUNTS:
-        raise q.ApiError("account must be all or main")
-    return jsonify(fnl.payload(db.get_conn(), account))
+        raise q.ApiError(400, "account must be all or main")
+    grain = request.args.get("grain", "month")
+    if grain not in fnl.GRAINS:
+        raise q.ApiError(400, "grain must be day, week or month")
+    try:
+        end = dt.date.fromisoformat(request.args["end"]) if request.args.get("end") else None
+    except ValueError:
+        raise q.ApiError(400, "end must be a date like 2026-11-29") from None
+    return jsonify(fnl.payload(db.get_conn(), account, grain=grain, end=end))
 
 
 @bp.get("/api/products")

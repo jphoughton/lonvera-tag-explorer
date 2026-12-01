@@ -1,11 +1,11 @@
-// Daily story (/daily): one short explanation of why a day's performance was what it was, and every table behind it. Everything comes from /api/daily-story (computed nightly,
-// stored in daily_story / daily_story_facts / daily_story_patterns; see docs/DAILY_STORY.md). Headline = new-customer return on ad spend (NC ROAS) = actual new-customer revenue /
+// Story (/daily): one short explanation of why a day's, week's or month's performance was what it was, the Meta funnel for the same grain, and the detail behind it, closed
+// until asked for. Data: /api/daily-story (computed nightly; see docs/DAILY_STORY.md) and /api/funnel. Headline = new-customer return on ad spend (NC ROAS) = actual new-customer revenue /
 // (Meta + Google spend); the ad-attributed ROAS in the cut tables is only a way to compare ads, products and structures. Class names and test ids start with `dly-`.
-import { h, fmt, isNum, href, setParams } from '../util.js';
+import { h, fmt, isNum, setParams } from '../util.js';
 import { api } from '../api.js';
 import { showControls } from '../controls.js';
 import { pageHeader } from '../ui/pagehead.js';
-import { filterRow } from '../ui/pagefilters.js';
+import { funnelSection } from './funnel.js';
 
 const dash = '–';
 const money = (v) => (isNum(v) ? (Math.abs(v) < 100 ? fmt.money2(v) : fmt.money(v)) : dash);
@@ -23,68 +23,95 @@ const table = (testid, head, body, cls = '') => h('div', { class: 'tablebox' }, 
 const th = (t, cls = 'num', title = null) => h('th', { class: cls, title }, t);
 const td = (t, cls = 'num', extra = {}) => h('td', { class: cls, ...extra }, t);
 const section = (title, ...kids) => h('section', { class: 'dly-section' }, h('h2', { class: 'dly-h2' }, title), ...kids);
+const group = (title, ...kids) => h('details', { class: 'dly-group' }, h('summary', null, title), ...kids);
+const MODEL_NAMES = { 'claude-fable-5-2': 'Claude Fable 5.2', 'claude-sonnet-5-5': 'Claude Sonnet 5.5' };
 const note = (t, testid) => h('p', { class: 'note-line dly-note', 'data-testid': testid || null }, t);
 
 // ---------- story card
 function storyCard(d) {
   const s = d.story;
-  if (!s) return h('div', { class: 'dly-card' }, h('p', null, 'No story was written for this day.'));
+  if (!s) return h('div', { class: 'dly-card' }, h('p', null, 'No story was written for this period.'));
   const lines = s.story.split('\n').filter(Boolean);
   const tldr = lines[0] || '';
-  const rest = lines.slice(1);
+  const cant = lines.find((l) => l.startsWith('Cannot see:'));
+  const rest = lines.slice(1).filter((l) => l !== cant);
   const conf = Object.entries(s.confidence || {}).map(([k, v]) => h('li', null, h('strong', null, k.replace(/_/g, ' ') + ': '), String(v)));
   return h('div', { class: 'dly-card', 'data-testid': 'dly-story' },
     h('p', { class: 'dly-tldr', 'data-testid': 'dly-tldr' }, tldr),
-    rest.map((l) => h('p', { class: 'dly-line' }, l)),
+    rest.length ? h('ul', { class: 'dly-lines' }, rest.map((l) => h('li', null, l))) : null,
+    cant ? h('p', { class: 'dly-cant' }, cant) : null,
     h('div', { class: 'dly-meta' },
-      h('span', { class: 'badge muted-badge', 'data-testid': 'dly-source' }, s.source === 'llm' ? `Written by ${s.model} from the facts` : 'Template from the facts'),
-      d.coverage !== 'full' ? h('span', { class: 'badge muted-badge', 'data-testid': 'dly-coverage' }, d.coverage === 'not_ready' ? 'Data not ready' : 'Some sources missing') : null,
-      s.note ? h('span', { class: 'dly-small' }, s.note) : null),
-    conf.length ? h('details', { class: 'dly-details' }, h('summary', null, 'How sure (confidence per claim)'), h('ul', null, conf)) : null);
+      h('span', { class: 'dly-small', 'data-testid': 'dly-source' }, s.source === 'llm' ? `Written by ${MODEL_NAMES[s.model] || s.model} from the facts` : 'Template from the facts'),
+      d.coverage && d.coverage !== 'full' ? h('span', { class: 'badge muted-badge', 'data-testid': 'dly-coverage' }, d.coverage === 'not_ready' ? 'Data not ready' : 'Some sources missing') : null,
+      conf.length ? h('details', { class: 'dly-details' }, h('summary', null, 'How sure'), h('ul', null, conf)) : null));
 }
 
-// ---------- headline metric table (date windows as columns)
+// ---------- headline numbers and the bar chart of what moved
+// [metric key, label, better: 1 higher, -1 lower, 0 neither]
+const TILES = [['nc_roas', 'Total NC ROAS', 1], ['spend_total', 'Ad spend', 0], ['nc', 'New customers', 1], ['cpnc', 'Cost per new customer', -1], ['aov', 'Average order value', 1], ['cpm', 'CPM', -1]];
+function tiles(f, view) {
+  const out = TILES.filter(([k]) => f.metrics[k] && isNum(f.metrics[k].value)).map(([k, label, better]) => {
+    const m = f.metrics[k];
+    const base = view === 'day' ? m.baseline_median : m.baseline;
+    const change = isNum(base) && base ? m.value / base - 1 : null;
+    const tone = !better || change === null || Math.abs(change) < 0.005 ? '' : change * better > 0 ? 'dly-up' : 'dly-down';
+    const perDay = view !== 'day' && (k === 'spend_total' || k === 'nc') ? ' per day' : '';
+    const text = (v) => (k === 'nc_roas' ? num2(v) : k === 'nc' ? fmt.int(v) : money(v));
+    return h('div', { class: 'dly-tile', 'data-tile': k }, h('div', { class: 'dly-tlabel' }, label + perDay), h('div', { class: 'dly-tvalue' }, text(m.value)),
+      h('div', { class: 'dly-tchange' }, change === null ? 'no comparison' : [h('span', { class: tone }, pctSigned(change)), ` vs ${text(base)}`]));
+  });
+  return h('div', { class: 'dly-tiles', 'data-testid': 'dly-tiles' }, out);
+}
+
+const TERM = { aov: 'Average order value', spend_mix: 'Meta share of ad spend', cpm: 'CPM', ctr: 'Click-through rate', c2lpv: 'Click to page view', lpv2atc: 'Page view to add to cart',
+  atc2ic: 'Add to cart to checkout', ic2nc: 'Checkout to new customer', atc2nc: 'Add to cart to new customer' };
+function movedChart(f) {
+  const d = f.decomposition;
+  if (!d) return note('Not available: the comparison period or a funnel step is missing.', 'dly-decomp-none');
+  const pts = d.terms.map((t) => ({ ...t, points: t.pct_points * d.base })).sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
+  const max = Math.max(...pts.map((t) => Math.abs(t.points)), 0.001);
+  const val = (t, v) => (t.name === 'aov' || t.name === 'cpm' ? money(v) : pc1(v));
+  const signed = (v) => (Math.abs(v) < 0.005 ? '0.00' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(2));
+  return h('div', null,
+    h('div', { class: 'dly-bars', 'data-testid': 'dly-decomp' }, pts.map((t) => h('div', { class: 'dly-bar', 'data-term': t.name },
+      h('span', { class: 'dly-blabel' }, TERM[t.name] || t.label), h('span', { class: 'dly-bmove' }, `${val(t, t.base)} to ${val(t, t.day)}`),
+      h('span', { class: 'dly-track', 'aria-hidden': 'true' }, h('span', { class: 'dly-fill ' + (t.points >= 0 ? 'dly-pos' : 'dly-neg'), style: `width: ${(Math.abs(t.points) / max * 50).toFixed(1)}%` })),
+      h('span', { class: 'dly-bvalue ' + (Math.abs(t.points) < 0.005 ? '' : t.points > 0 ? 'dly-up' : 'dly-down') }, signed(t.points))))),
+    note(`Total NC ROAS went from ${num2(d.base)} to ${num2(d.day)} (${signed(d.day - d.base)}). Green steps added to it, red steps took away. This is exact arithmetic: which step moved, not why.`, 'dly-decomp-note'));
+}
+
+// ---------- all numbers
 const MAIN = ['nc_roas', 'aov', 'cpnc', 'spend_total', 'spend_meta', 'spend_google', 'nc', 'nc_rev', 'cpm', 'ctr', 'cplc', 'conv', 'c2lpv', 'lpv2atc', 'atc2ic', 'atc2nc', 'meta_roas', 'ad_roas', 'capped_share', 'troas_scaling_share', 'd7_scaling_share', 'testing_share', 'families_live', 'families_launched', 'new_adsets', 'new_ad_share', 'new_visitors'];
-function metricsTable(f) {
+function metricsTable(f, view) {
   const M = f.metrics || {};
-  const head = h('tr', null, th('Metric', 'dly-first'), th('Day'), th('Same weekday, median of previous 4 weeks'), th('Change'), th('Previous 7 days'), th('z-score'), th('Basis', 'dly-first'));
-  const rows = MAIN.filter((k) => M[k] && isNum(M[k].value)).map((k) => {
+  const day = view === 'day';
+  const head = h('tr', null, th('Metric', 'dly-first'), th(day ? 'This day' : `This ${view}`), th(day ? 'Same weekday, previous 4 weeks' : 'Comparison'), th('Change'), day ? th('Previous 7 days') : null);
+  const keys = day ? MAIN : Object.keys(M);
+  const rows = keys.filter((k) => M[k] && isNum(M[k].value)).map((k) => {
     const m = M[k];
-    const flag = m.flag ? ` dly-flag-${m.flag}` : '';
+    const base = day ? m.baseline_median : m.baseline;
+    const pct = day ? m.pct_vs_baseline : m.pct_vs_baseline;
     return h('tr', { 'data-metric': k, class: k === 'nc_roas' ? 'dly-headline' : null },
       h('th', { class: 'dly-first', scope: 'row' }, m.label), td(fmtUnit(m.unit, m.value), 'num', { 'data-testid': `dly-m-${k}` }),
-      td(fmtUnit(m.unit, m.baseline_median)), td(m.unit === 'pct' && isNum(m.value) && isNum(m.baseline_median) ? fmt.pp((m.value - m.baseline_median) * 100) : pctSigned(m.pct_vs_baseline)),
-      td(fmtUnit(m.unit, m.trailing_7d)), td(isNum(m.z) ? sgn(m.z, 1) : dash, 'num' + flag), h('td', { class: 'dly-first dly-basis' }, basisOf(k)));
+      td(fmtUnit(m.unit, base)), td(m.unit === 'pct' && isNum(m.value) && isNum(base) ? fmt.pp((m.value - base) * 100) : pctSigned(pct), 'num' + (m.flag ? ` dly-flag-${m.flag}` : '')),
+      day ? td(fmtUnit(m.unit, m.trailing_7d)) : null);
   });
-  return table('dly-metrics', head, rows);
-}
-const BASIS = { nc_roas: 'headline: actual new-customer revenue / (Meta + Google spend)', ad_roas: 'a cut: Upstack new customers attributed to Meta ads', meta_roas: 'side data: Meta-reported, counts returning customers', conv: 'actual new customers / Meta link clicks', atc2nc: 'actual new customers / Meta adds to cart' };
-const basisOf = (k) => BASIS[k] || '';
-
-// ---------- decomposition
-function decompTable(f) {
-  const d = f.decomposition;
-  if (!d) return note('No decomposition: the same-weekday baseline or a funnel step is missing for this day.', 'dly-decomp-none');
-  const head = h('tr', null, th('Term', 'dly-first'), th('Day'), th('Baseline (pooled)'), th('Effect on NC ROAS, percentage points'), th('Share of the move'));
-  const fmtT = (t, v) => (t.name === 'aov' ? money(v) : t.name === 'cpm' ? money(v) : pc2(v));
-  const rows = d.terms.map((t) => h('tr', { 'data-term': t.name }, h('th', { class: 'dly-first', scope: 'row' }, t.label), td(fmtT(t, t.day)), td(fmtT(t, t.base)), td(sgn(t.pct_points * 100, 1), 'num', { 'data-testid': 'dly-term-' + t.name }), td(isNum(t.share) ? (t.share * 100).toFixed(0) + '%' : dash)));
-  rows.push(h('tr', { class: 'dly-sumrow' }, h('th', { class: 'dly-first', scope: 'row' }, 'NC ROAS'), td(num3(d.day)), td(num3(d.base)), td(sgn(d.pct_change * 100, 1), 'num', { 'data-testid': 'dly-term-total' }), td('100%')));
-  return h('div', null, table('dly-decomp', head, rows), note('Exact arithmetic against the pooled same-weekday baseline (the terms add back to the total move). It shows which step moved, not why.'));
+  return h('div', null, table('dly-metrics', head, rows), day ? note('A bold change is outside the normal day-to-day noise of that metric.') : null);
 }
 
 // ---------- segment cuts
-function cutTable(t, open) {
-  const head = h('tr', null, th(t.label, 'dly-first'), th('Spend share'), th('Same-weekday share'), th('Spend'), th('Ad families'), th('Ads'), th('Attributed ROAS'), th('Baseline ROAS'), th('CPM'), th('CTR'), th('Cost per link click'), th('Conv rate'), th('AOV'),
-    th('Click to page view'), th('Page view to cart'), th('Cart to new customer'), th('Mix effect'), th('Rate effect'));
+function cutTable(t, open, baseName) {
+  const head = h('tr', null, th(t.label, 'dly-first'), th('Spend'), th('Spend share'), th(`${baseName} share`), th('Attributed ROAS'), th(`${baseName} ROAS`), th('CPM'), th('CTR'), th('Conv rate'), th('AOV'), th('Effect on ROAS'));
   const rows = t.rows.map((r) => {
     const m = r.day;
-    return h('tr', { 'data-key': r.key }, h('th', { class: 'dly-first dly-key', scope: 'row', title: r.key }, r.key), td(pc1(r.share)), td(pc1(r.base_share)), td(m ? money(m.spend) : dash), td(m ? fmt.int(m.families) : dash), td(m ? fmt.int(m.ads) : dash),
-      td(m ? num2(m.attr_roas) : dash), td(num2(r.base.attr_roas)), td(m ? money(m.cpm) : dash), td(m ? pc2(m.ctr) : dash), td(m ? money(m.cplc) : dash), td(m ? pc2(m.conv) : dash), td(m ? money(m.aov) : dash),
-      td(m ? pc1(m.c2lpv) : dash), td(m ? pc1(m.lpv2atc) : dash), td(m ? pc1(m.atc2nc) : dash), td(r.effect ? sgn(r.effect.mix, 3) : dash), td(r.effect ? sgn(r.effect.rate, 3) : dash));
+    const eff = r.effect ? r.effect.total : null;
+    return h('tr', { 'data-key': r.key }, h('th', { class: 'dly-first dly-key', scope: 'row', title: r.key }, r.key), td(m ? money(m.spend) : dash), td(pc1(r.share)), td(pc1(r.base_share)),
+      td(m ? num2(m.attr_roas) : dash), td(num2(r.base.attr_roas)), td(m ? money(m.cpm) : dash), td(m ? pc2(m.ctr) : dash), td(m ? pc2(m.conv) : dash), td(m ? money(m.aov) : dash),
+      td(sgn(eff, 3), 'num' + (isNum(eff) && Math.abs(eff) >= 0.005 ? (eff > 0 ? ' dly-up' : ' dly-down') : '')));
   });
-  if (t.other_rows) rows.push(h('tr', { class: 'dly-sumrow' }, h('th', { class: 'dly-first' }, `${t.other_rows} smaller segments`), td(pc1(t.other_share)), ...Array(16).fill(td(''))));
+  if (t.other_rows) rows.push(h('tr', { class: 'dly-sumrow' }, h('th', { class: 'dly-first' }, `${t.other_rows} smaller segments`), td(''), td(pc1(t.other_share)), ...Array(8).fill(td(''))));
   const mr = t.mix_rate;
-  const cap = mr ? `Ad-attributed ROAS ${num2(mr.day)} vs ${num2(mr.base)} (${sgn(mr.change)}): spend moving between segments (mix) ${sgn(mr.mix, 3)}, per-dollar change inside them (rate) ${sgn(mr.rate, 3)}.` : 'No mix versus rate split for this day.';
+  const cap = mr ? `Ad-attributed ROAS ${num2(mr.day)} vs ${num2(mr.base)} (${sgn(mr.change)}): spend moving between segments ${sgn(mr.mix, 3)}, change in return inside them ${sgn(mr.rate, 3)}.` : 'No split for this period.';
   return h('details', { class: 'dly-details dly-cut', open: open ? '' : null, 'data-testid': 'dly-cut-' + t.cut }, h('summary', null, t.label, h('span', { class: 'dly-small' }, ` (${t.n_segments} segments)`)), note(cap), table('dly-cuttable-' + t.cut, head, rows));
 }
 
@@ -100,12 +127,12 @@ function movers(f) {
   return out;
 }
 
-function ledger(f) {
+function ledger(f, when = 'in the 7 days up to this day') {
   const c = f.changes || [];
-  if (!c.length) return note('No changes detected in the last 7 days.', 'dly-ledger-none');
+  if (!c.length) return note(`No changes detected ${when}.`, 'dly-ledger-none');
   const head = h('tr', null, th('First day', 'dly-first'), th('Change', 'dly-first'), th('Size', 'dly-first'), th('Detail', 'dly-first'), th('Share of the day\'s Meta spend touched'), th('Source', 'dly-first'));
   const rows = c.slice().reverse().map((x) => h('tr', { 'data-type': x.type }, td(fmt.day(x.first_day), 'dly-first'), td(x.label, 'dly-first'), td(x.bucket, 'dly-first'), h('td', { class: 'dly-first dly-wrapcell' }, x.detail || dash), td(isNum(x.share_of_D_meta_spend) ? pc1(x.share_of_D_meta_spend) : dash), td(x.source, 'dly-first')));
-  return h('div', null, table('dly-ledger', head, rows), note('Changes are listed, not blamed: each is a change that showed in the data in the 7 days up to this day. "Consistent with" is the strongest claim; the test that would settle one is a like-for-like control (same weekday, same structure, change held out).'));
+  return h('div', null, table('dly-ledger', head, rows), note(`Changes are listed, not blamed: each is a change that showed in the data ${when}. "Consistent with" is the strongest claim; the test that would settle one is a like-for-like control (same weekday, same structure, change held out).`));
 }
 
 function anomalies(f) {
@@ -167,49 +194,100 @@ function scoreboard(d) {
 }
 
 const CREATIVE_CUTS = ['cluster', 'icp', 'pain_point', 'emotional_trigger', 'line', 'media', 'format', 'vendor', 'age'];
+const VIEWS = [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']];
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthName = (s) => `${MONTH_NAMES[+s.slice(5, 7) - 1]} ${s.slice(0, 4)}`;
+const periodName = (view, x) => (view === 'month' ? monthName(x.start) : `Week of ${fmt.day(x.start)}, ${x.start.slice(0, 4)}`);
+const link = (view, account, key) => {
+  const q = new URLSearchParams();
+  if (view !== 'day') q.set('view', view);
+  if (key) q.set('day', key);
+  if (account === 'main') q.set('account', 'main');
+  return '/daily' + (q.toString() ? '?' + q : '');
+};
+
+// the Daily | Weekly | Monthly switch and the period picker with previous / next
+function toolbar(d, view, account) {
+  const seg = h('span', { class: 'segs', role: 'group', 'aria-label': 'Story by', 'data-testid': 'dly-view' }, VIEWS.map(([k, label]) => h('a', { class: 'seg', href: link(k, account), 'data-view': k, 'aria-pressed': String(k === view) }, label)));
+  if (!d || !d.available) return h('div', { class: 'dly-toolbar' }, seg);
+  const keys = view === 'day' ? d.days.map((x) => x.day) : d.periods.map((x) => x.start);
+  const current = view === 'day' ? d.day : d.start;
+  const idx = keys.indexOf(current);
+  const to = (key) => link(view, account, key === keys[0] ? null : key);
+  let picker;
+  if (view === 'day') {
+    picker = h('input', { type: 'date', value: d.day, min: d.first_day, max: d.last_day, 'aria-label': 'Day', 'data-testid': 'dly-date' });
+    picker.addEventListener('change', () => { if (picker.value) setParams({ day: picker.value === d.last_day ? null : picker.value }); });
+  } else {
+    picker = h('select', { 'aria-label': view === 'week' ? 'Week' : 'Month', 'data-testid': 'dly-period' }, d.periods.map((x) => h('option', { value: x.start }, periodName(view, x))));
+    picker.value = d.start;
+    picker.addEventListener('change', () => setParams({ day: picker.value === keys[0] ? null : picker.value }));
+  }
+  const older = idx >= 0 ? keys[idx + 1] : null;
+  const newer = idx > 0 ? keys[idx - 1] : null;
+  return h('div', { class: 'dly-toolbar' }, seg, picker,
+    older ? h('a', { class: 'seg', href: to(older), 'data-testid': 'dly-prev' }, '‹ Previous') : null,
+    newer ? h('a', { class: 'seg', href: to(newer), 'data-testid': 'dly-next' }, 'Next ›') : null);
+}
+
+function dayDetails(d) {
+  const f = d.facts;
+  const cuts = f.cuts || {};
+  const cl = f.creative_live;
+  return [
+    group('All numbers', metricsTable(f, 'day'), h('h2', { class: 'dly-h2' }, 'Outside normal noise'), anomalies(f)),
+    group('Product, stage and campaign structure', ...['product', 'stage', 'structure'].filter((k) => cuts[k]).map((k) => cutTable(cuts[k], true, 'Same weekday')), h('h2', { class: 'dly-h2' }, 'Placement'), placement(f)),
+    group('Creative', cl ? note(`${fmt.int(cl.families_live)} ad families with spend (${fmt.int(cl.ads_live)} ads; median ${fmt.int(cl.baseline_families_median)} on the same weekday), ${pc1(cl.tagged_spend_share)} of spend on tagged families. ${cl.note}.`, 'dly-live-note') : null,
+      h('h2', { class: 'dly-h2' }, 'Top movers'), ...movers(f), ...CREATIVE_CUTS.filter((k) => cuts[k]).map((k) => cutTable(cuts[k], false, 'Same weekday'))),
+    group('Changes in the last 7 days', ledger(f)),
+    group('Email, Google, Amazon and orders', h('h2', { class: 'dly-h2' }, 'Email and text (Klaviyo)'), klaviyo(f), h('h2', { class: 'dly-h2' }, 'Google'), google(f), h('h2', { class: 'dly-h2' }, 'Amazon'), amazon(f), h('h2', { class: 'dly-h2' }, 'Orders'), ordersMix(f)),
+    group('Pattern scoreboard', scoreboard(d)),
+  ];
+}
+
+function periodDetails(d, view) {
+  const f = d.facts;
+  const cuts = f.cuts || {};
+  return [
+    group('All numbers', note(`Compared with ${f.baseline_label}. Spend, new customers and revenue are per day.`), metricsTable(f, view)),
+    group('Product, stage and campaign structure', ...['product', 'stage', 'structure'].filter((k) => cuts[k]).map((k) => cutTable(cuts[k], true, 'Comparison'))),
+    group('Creative', h('h2', { class: 'dly-h2' }, 'Top movers'), ...movers(f), ...['cluster', 'icp', 'media', 'format', 'vendor'].filter((k) => cuts[k]).map((k) => cutTable(cuts[k], false, 'Comparison'))),
+    group(`Changes during the ${view}`, ledger(f, `during the ${view}`)),
+  ];
+}
 
 export async function dailyPage(ctx) {
   const { params: p, signal } = ctx;
   showControls(false);
-  document.title = 'Daily story · Lonvera';
-  const d = await api('/api/daily-story', { day: p.day }, { signal });
+  const view = p.view === 'week' || p.view === 'month' ? p.view : 'day';
+  const account = p.account === 'main' ? 'main' : 'all';
+  document.title = 'Story · Lonvera';
+  const story = api('/api/daily-story', { view: view === 'day' ? undefined : view, day: p.day }, { signal });
+  // the funnel ends on the selected day or week (the monthly table always shows the year)
+  const funnel = story.then((s) => api('/api/funnel', { account, grain: view, end: !s.available || view === 'month' ? undefined : view === 'day' ? s.day : s.end }, { signal }));
+  const [d, fd] = await Promise.all([story, funnel]);
   if (!ctx.alive()) return;
-  const header = pageHeader({ title: 'Daily story', testid: 'dly-head', description: 'Why a day went the way it did: one short story, and every number behind it compared with the same weekday over the previous four weeks.' });
+  const header = pageHeader({ title: 'Story', testid: 'dly-head', description: 'Why a day, week or month went the way it did.' });
+  const selected = !d.available ? null : view === 'day' ? `d${d.day}` : view === 'week' ? `w${d.start}` : fd.through && d.start.slice(0, 4) === fd.through.slice(0, 4) ? `m${d.start.slice(5, 7)}` : null;
+  const meta = funnelSection(fd, { account, selected, onAccount: (a) => setParams({ account: a === 'main' ? 'main' : null }) });
   if (!d.available) {
-    ctx.mount(h('div', { class: 'page dly-page', 'data-testid': 'dly-page' }, header, h('p', { class: 'tl-prose', 'data-testid': 'dly-empty' }, d.reason)));
+    ctx.mount(h('div', { class: 'page dly-page', 'data-testid': 'dly-page' }, header, toolbar(d, view, account), h('p', { class: 'tl-prose', 'data-testid': 'dly-empty' }, d.reason), meta));
     return;
   }
   const f = d.facts;
-  const dateInput = h('input', { type: 'date', value: d.day, min: d.first_day, max: d.last_day, 'aria-label': 'Day', 'data-testid': 'dly-date' });
-  dateInput.addEventListener('change', () => { if (dateInput.value) setParams({ day: dateInput.value === d.last_day ? null : dateInput.value }); });
-  const idx = d.days.findIndex((x) => x.day === d.day);
-  const older = idx >= 0 && d.days[idx + 1] ? d.days[idx + 1].day : null;
-  const newer = idx > 0 ? d.days[idx - 1].day : null;
-  const nav = h('div', { class: 'ctl' }, h('span', { class: 'ctl-name' }, 'Day'), dateInput,
-    older ? h('a', { class: 'seg', href: href('/daily', { day: older }), 'data-testid': 'dly-prev' }, 'Previous day') : null,
-    newer ? h('a', { class: 'seg', href: href('/daily', { day: newer === d.last_day ? null : newer }), 'data-testid': 'dly-next' }, 'Next day') : null);
-  const kids = [header, h('div', { class: 'dly-controls' }, filterRow(nav)), h('h2', { class: 'dly-day', 'data-testid': 'dly-day' }, dayLabel(d.day)), storyCard(d)];
-  if (!f.readiness.ready) {
+  const title = view === 'day' ? dayLabel(d.day) : view === 'month' ? monthName(d.start) + (f.closed ? '' : ` (${f.label} so far)`) : `${f.label}, ${d.start.slice(0, 4)}` + (f.closed ? '' : ' (week so far)');
+  const kids = [header, toolbar(d, view, account), h('h2', { class: 'dly-day', 'data-testid': 'dly-day' }, title), storyCard(d)];
+  const ready = f.readiness.ready;
+  if (ready) {
+    const against = view === 'day' ? 'the same weekday over the previous 4 weeks' : f.baseline_label;
+    kids.push(tiles(f, view), section(`What moved total NC ROAS, against ${against}`, movedChart(f)));
+  } else if (view === 'day') {
     kids.push(h('p', { class: 'tl-prose', 'data-testid': 'dly-notready' }, `Data not ready for this day: ${f.readiness.missing_core.join(', ')}.`));
-  } else {
-    kids.push(section('Key numbers, date windows as columns', metricsTable(f)));
-    kids.push(section('What moved NC ROAS (exact decomposition)', decompTable(f)));
-    kids.push(section('Outside normal noise', anomalies(f)));
-    const cuts = f.cuts || {};
-    kids.push(section('Product, stage and campaign structure', ...['product', 'stage', 'structure'].filter((k) => cuts[k]).map((k) => cutTable(cuts[k], true))));
-    kids.push(section('Placement', placement(f)));
-    const cl = f.creative_live;
-    kids.push(section('Creative live that day', cl ? note(`${fmt.int(cl.families_live)} ad families with spend (${fmt.int(cl.ads_live)} ads; median ${fmt.int(cl.baseline_families_median)} on the same weekday), ${pc1(cl.tagged_spend_share)} of spend on tagged families. ${cl.note}.`, 'dly-live-note') : null,
-      ...CREATIVE_CUTS.filter((k) => cuts[k]).map((k) => cutTable(cuts[k], k === 'cluster' || k === 'icp'))));
-    kids.push(section('Top movers', ...movers(f)));
-    kids.push(section('Changes in the last 7 days', ledger(f)));
-    kids.push(section('Email and text (Klaviyo)', klaviyo(f)));
-    kids.push(section('Google', google(f)));
-    kids.push(section('Amazon', amazon(f)));
-    kids.push(section('Orders', ordersMix(f)));
   }
-  kids.push(section('Pattern scoreboard', scoreboard(d)));
+  kids.push(meta);
   const cs = (d.story && d.story.cannot_see) || f.cannot_see || [];
-  if (cs.length) kids.push(section('What the database cannot show', h('ul', { class: 'dly-list', 'data-testid': 'dly-cannot' }, cs.map((x) => h('li', null, x)))));
+  const details = ready ? (view === 'day' ? dayDetails(d) : periodDetails(d, view)) : view === 'day' ? [group('Pattern scoreboard', scoreboard(d))] : [];
+  if (cs.length) details.push(group('What the database cannot show', h('ul', { class: 'dly-list', 'data-testid': 'dly-cannot' }, cs.map((x) => h('li', null, x)))));
+  kids.push(section('Details', ...details));
   ctx.mount(h('div', { class: 'page dly-page', 'data-testid': 'dly-page' }, kids));
 }

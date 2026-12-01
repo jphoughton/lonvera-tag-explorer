@@ -58,3 +58,17 @@ def test_range_labels():
 def test_run_etl_sh_has_nonfatal_funnel_step():
     s = (ROOT / "scripts" / "deploy" / "run_etl.sh").read_text()
     assert 'python -m etl.funnel_daily || echo' in s and s.index("etl.upstack_daily ||") < s.index("etl.funnel_daily ||")
+
+
+def test_drivers_add_up_to_the_change_in_nc_roas():
+    def col(spend, imp, clicks, lpv, atc, ncp, ncv):
+        frame = {D(2026, 11, 1): {"day": D(2026, 11, 1), "spend": spend, "impressions": imp, "link_clicks": clicks, "landing_page_views": lpv, "add_to_carts": atc,
+                                  "nc_purchases": ncp, "nc_revenue": ncv}}
+        return F.column(frame, "x", "history", "X", D(2026, 11, 1), D(2026, 11, 1))
+    a, b = col(1000, 20000, 500, 400, 50, 10, 700), col(1200, 21000, 640, 500, 55, 9, 640)
+    d = F.drivers(b, a, "before")
+    assert set(d["terms"]) == {k for k, _, _ in F.DRIVERS} and abs(sum(d["terms"].values()) - d["change"]) < 1e-12
+    assert abs(d["change"] - (640 / 1200 - 700 / 1000)) < 1e-12 and d["biggest"] == max(d["terms"], key=lambda k: abs(d["terms"][k]))
+    assert d["terms"]["cpm"] < 0                                          # cost per 1,000 impressions rose (50.0 to 57.1): that takes return away
+    nothing = F.drivers(b, col(0, 0, 0, 0, 0, 0, 0), "before")
+    assert nothing["change"] is None and nothing["terms"] is None

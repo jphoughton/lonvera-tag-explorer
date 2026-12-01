@@ -180,10 +180,14 @@ def metric_table(panel: Panel, memo: Memo, d: dt.date) -> dict:
 def decomposition(panel: Panel, d: dt.date) -> dict | None:
     """NC ROAS = AOV x (meta spend / total spend) x (1000 / CPM) x CTR x (link click -> landing page view) x (view -> add to cart) x (add to cart -> new customer)
     [x split in two when initiated checkouts exist]. Exact in logs against the pooled same-weekday baseline."""
-    bd = baseline_days(panel, d)
-    if not bd:
+    return decomposition_over(panel, [d], baseline_days(panel, d))
+
+
+def decomposition_over(panel: Panel, days: list[dt.date], bd: list[dt.date], basis: str = "baseline = pooled same weekday") -> dict | None:
+    """The same exact decomposition between any two sets of days (one day vs same weekdays, or a week / month vs its baseline days)."""
+    if not days or not bd:
         return None
-    sd, sb = acct_sums(panel, [d]), acct_sums(panel, bd)
+    sd, sb = acct_sums(panel, days), acct_sums(panel, bd)
     md, mb = derive(sd), derive(sb)
     if md["nc_roas"] is None or mb["nc_roas"] is None:
         return None
@@ -214,7 +218,7 @@ def decomposition(panel: Panel, d: dt.date) -> dict | None:
         elif t["name"] == "spend_mix":
             t["day"], t["base"] = md["spend_meta"] / md["spend_total"], mb["spend_meta"] / mb["spend_total"]
     return {"metric": "nc_roas", "day": md["nc_roas"], "base": mb["nc_roas"], "baseline_days": [b.isoformat() for b in bd], "has_initiated_checkout": has_ic,
-            "basis": "headline NC ROAS: orders_daily new-customer revenue / (Meta + Google spend); baseline = pooled same weekday", **res,
+            "basis": "headline NC ROAS: orders_daily new-customer revenue / (Meta + Google spend); " + basis, **res,
             "check_sum_pct_points": sum(t["pct_points"] for t in res["terms"])}
 
 
@@ -271,9 +275,11 @@ def _group(panel: Panel, cut: str, rows: list[dict]) -> dict[str, list[dict]]:
 
 
 def cut_table(panel: Panel, d: dt.date, cut: str, limit: int = 14) -> dict | None:
-    rows_d = panel.rows.get(d, [])
-    bd = baseline_days(panel, d)
-    t7 = trailing_days(panel, d, 7)
+    return cut_table_over(panel, [d], baseline_days(panel, d), trailing_days(panel, d, 7), cut, limit)
+
+
+def cut_table_over(panel: Panel, days: list[dt.date], bd: list[dt.date], t7: list[dt.date], cut: str, limit: int = 14) -> dict | None:
+    rows_d = [r for x in days for r in panel.rows.get(x, [])]
     if not rows_d or not bd:
         return None
     rows_b = [r for b in bd for r in panel.rows.get(b, [])]
@@ -304,8 +310,12 @@ def cut_table(panel: Panel, d: dt.date, cut: str, limit: int = 14) -> dict | Non
 
 def family_movers(panel: Panel, d: dt.date, n: int = 6) -> dict | None:
     """Ads (families) contributing most to the move of the ad-attributed NC ROAS against the pooled same-weekday baseline (a cut, not the headline)."""
-    rows_d = panel.rows.get(d, [])
-    bd = baseline_days(panel, d)
+    return family_movers_over(panel, [d], baseline_days(panel, d), n)
+
+
+def family_movers_over(panel: Panel, days: list[dt.date], bd: list[dt.date], n: int = 6) -> dict | None:
+    rows_d = [r for x in days for r in panel.rows.get(x, [])]
+    d = max(days) if days else None
     if not rows_d or not bd:
         return None
     sd, sb = defaultdict(lambda: [0.0, 0.0]), defaultdict(lambda: [0.0, 0.0])
