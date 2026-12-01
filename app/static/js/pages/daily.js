@@ -286,12 +286,13 @@ export async function dailyPage(ctx) {
   const story = api('/api/daily-story', { view: view === 'day' ? undefined : view, day: p.day, target: p.target }, { signal });
   // the funnel ends on the selected day or week (the monthly table always shows the year)
   const product = ['vita-bull', 'beef-liver', 'boneflex', 'mixed'].includes(p.product) ? p.product : '';
-  const funnel = story.then((s) => api('/api/funnel', { account, grain: view, target: p.target, product: product || undefined, end: !s.available || view === 'month' ? undefined : view === 'day' ? s.day : s.end }, { signal }));
+  const platform = p.platform === 'google' || p.platform === 'both' ? p.platform : 'meta';
+  const funnel = story.then((s) => api('/api/funnel', { account, grain: view, target: p.target, product: product || undefined, platform: platform === 'meta' ? undefined : platform, end: !s.available || view === 'month' ? undefined : view === 'day' ? s.day : s.end }, { signal }));
   const [d, fd] = await Promise.all([story, funnel]);
   if (!ctx.alive()) return;
   const header = pageHeader({ title: 'Story', testid: 'dly-head', description: 'Why a day, week or month went the way it did.' });
   const selected = !d.available ? null : view === 'day' ? `d${d.day}` : view === 'week' ? `w${d.start}` : fd.through && d.start.slice(0, 4) === fd.through.slice(0, 4) ? `m${d.start.slice(5, 7)}` : null;
-  const meta = funnelSection(fd, { account, product, selected, onProduct: (k) => setParams({ product: k || null }), onAccount: (a) => setParams({ account: a === 'main' ? 'main' : null }), onTarget: (t) => setParams({ target: t }) });
+  const meta = funnelSection(fd, { account, product, platform, selected, onPlatform: (k) => setParams({ platform: k === 'meta' ? null : k }), onProduct: (k) => setParams({ product: k || null }), onAccount: (a) => setParams({ account: a === 'main' ? 'main' : null }), onTarget: (t) => setParams({ target: t }) });
   if (!d.available) {
     ctx.mount(h('div', { class: 'page dly-page', 'data-testid': 'dly-page' }, header, toolbar(d, view, account), h('p', { class: 'tl-prose', 'data-testid': 'dly-empty' }, d.reason), meta));
     return;

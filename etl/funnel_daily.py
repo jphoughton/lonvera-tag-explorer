@@ -8,11 +8,15 @@
   * By product (table funnel_product_daily): the same figures per campaign and day (Meta campaign-level daily rows + the feed's campaign rows), each campaign placed
     in a product by its NAME; a campaign naming no single product is 'mixed'. The feed reports by campaign, so a mixed campaign cannot be split further.
 
+  * Upstack pixel steps by ad source (table funnel_pixel_daily, migration 289): sessions, page views, adds to cart and checkouts started for the sessions whose utm_source is
+    Meta Ads or Google Ads, from Upstack /api/query. One definition for both platforms: the only add-to-cart figure Google has here (Google reports none of its own). It feeds the
+    Google and Meta + Google views of the Story funnel; the Meta view keeps Meta's own numbers. Written in its own transaction after the Meta part, with its own gap check.
+
 Nightly the trailing 35 days are re-pulled and replaced (Meta and Upstack restate recent days); any gap since 2026-01-01 widens the window, so the first run
 backfills by itself. Both pulls finish before the one write transaction: a failure leaves the stored days as they were. Env: META_ACCESS_TOKEN, UPSTACK_API_KEY,
 UPSTACK_PIXEL_ID.
 
-    python -m etl.funnel_daily [--since 2026-01-01] [--until YYYY-MM-DD] [--days 35] [--dry-run]
+    python -m etl.funnel_daily [--since 2026-01-01] [--until YYYY-MM-DD] [--days 35] [--dry-run] [--pixel-only]
 """
 from __future__ import annotations
 
@@ -181,20 +185,84 @@ def run(conn, token: str, client: upstack_api.Client, since: dt.date, until: dt.
     return rows, stats
 
 
+PIXEL_SOURCES = ("Meta Ads", "Google Ads")
+PIXEL_MEASURES = ("tracked.sessions", "tracked.page_views", "tracked.add_to_carts", "tracked.initiate_checkouts")
+
+
+def pull_pixel(client: upstack_api.Client, since: dt.date, until: dt.date) -> dict[tuple, list[float]]:
+    """{(day, source): [sessions, page_views, add_to_carts, initiate_checkouts]} for Meta Ads and Google Ads, a month at a time (Upstack /api/query, dimension utm_source)."""
+    out: dict[tuple, list[float]] = {}
+    for a, b in month_chunks(since, until):
+        body = {"pixelId": client.pixel, "granularity": "day", "timezone": upstack_api.TIMEZONE, "dateRange": {"start": a.isoformat(), "end": b.isoformat()},
+                "measures": [{"measure": m} for m in PIXEL_MEASURES], "dimensions": ["utm_source"]}
+        res = client.post("/api/query", body, f"pixel funnel {a}..{b}").get("results") or []
+        for p in ((res[0].get("data") or {}).get("primary") or []) if res else []:
+            if p.get("utm_source") in PIXEL_SOURCES:
+                out[(dt.date.fromisoformat(str(p["dt"])[:10]), p["utm_source"])] = [upstack_api.num(p.get(m)) for m in PIXEL_MEASURES]
+    return out
+
+
+def build_pixel(got: dict, since: dt.date, until: dt.date) -> list[tuple]:
+    """A row for every day x source of the window. A day a source has nothing is a real zero only when the source has other days in the window: a source with no days at
+    all, or a Meta Ads source with fewer than 90% of the window's days, means the pull is broken and fails the job (nothing is written)."""
+    days = (until - since).days + 1
+    for src in PIXEL_SOURCES:
+        have = sum(1 for (_d, s) in got if s == src)
+        if not have or (src == "Meta Ads" and have < 0.9 * days):
+            raise db.JobFailed(f"Upstack pixel returned {have} of {days} days for {src} ({since}..{until}): nothing written")
+    rows, d = [], since
+    while d <= until:
+        for src in PIXEL_SOURCES:
+            rows.append((d, src, *got.get((d, src), [0.0] * 4)))
+        d += dt.timedelta(days=1)
+    return rows
+
+
+def pixel_window_start(conn, until: dt.date, days: int) -> dt.date:
+    """Trailing `days`, widened back to the first day since FIRST_DAY that is missing a source."""
+    since = max(FIRST_DAY, until - dt.timedelta(days=days - 1))
+    have = {r[0] for r in conn.execute("SELECT day FROM funnel_pixel_daily WHERE day BETWEEN %s AND %s GROUP BY day HAVING count(*) = %s", (FIRST_DAY, until, len(PIXEL_SOURCES))).fetchall()}
+    d = FIRST_DAY
+    while d < since:
+        if d not in have:
+            return d
+        d += dt.timedelta(days=1)
+    return since
+
+
+def run_pixel(conn, client: upstack_api.Client, since: dt.date, until: dt.date, dry_run: bool = False) -> list[tuple]:
+    rows = build_pixel(pull_pixel(client, since, until), since, until)
+    if not dry_run:
+        with conn.transaction():
+            conn.execute("DELETE FROM funnel_pixel_daily WHERE day BETWEEN %s AND %s", (since, until))
+            db.bulk_copy(conn, "funnel_pixel_daily", ["day", "source", "sessions", "page_views", "add_to_carts", "initiate_checkouts"], rows)
+    return rows
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", type=dt.date.fromisoformat)
     ap.add_argument("--until", type=dt.date.fromisoformat, help="default: yesterday, Pacific")
     ap.add_argument("--days", type=int, default=DAYS)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--pixel-only", action="store_true", help="only the Upstack pixel steps (backfill from --since)")
     a = ap.parse_args(argv)
     until = a.until or dt.datetime.now(meta_api.PT).date() - dt.timedelta(days=1)
     try:
         with db.JobRun("funnel_daily") as job, db.connect(autocommit=True) as conn:
-            since = a.since or window_start(conn, until, a.days)
-            rows, stats = run(conn, meta_api.get_token(), upstack_api.Client(), since, until, a.dry_run)
-            job.stats = {**stats, "since": since.isoformat(), "until": until.isoformat(), "dry_run": a.dry_run}
-            job.rows_written, job.data_through = (0 if a.dry_run else len(rows)), until
+            client = upstack_api.Client()
+            if a.pixel_only:
+                since = a.since or pixel_window_start(conn, until, a.days)
+                prows = run_pixel(conn, client, since, until, a.dry_run)
+                job.stats = {"pixel_only": True, "since": since.isoformat(), "until": until.isoformat(), "dry_run": a.dry_run}
+                job.rows_written, job.data_through = (0 if a.dry_run else len(prows)), until
+            else:
+                since = a.since or window_start(conn, until, a.days)
+                rows, stats = run(conn, meta_api.get_token(), client, since, until, a.dry_run)
+                psince = a.since or pixel_window_start(conn, until, a.days)
+                prows = run_pixel(conn, client, psince, until, a.dry_run)
+                job.stats = {**stats, "since": since.isoformat(), "until": until.isoformat(), "pixel_since": psince.isoformat(), "pixel_rows": len(prows), "dry_run": a.dry_run}
+                job.rows_written, job.data_through = (0 if a.dry_run else len(rows) + len(prows)), until
     except Exception as e:                                                    # noqa: BLE001
         db.log("funnel_daily FAILED:", db.scrub(e))
         sys.exit(1)

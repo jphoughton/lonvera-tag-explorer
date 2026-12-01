@@ -133,3 +133,46 @@ def test_bridge_gives_a_product_with_no_target_spend_no_change_of_its_own():
     bf = next(w for w in b["within"] if w["product"] == "boneflex")
     assert bf["points"] == 0 and bf["metrics"] is None and abs(b["mix"] - (b["to"] - b["from"])) < 1e-12
     assert F.bridge({**cur, "mixed": pcol(100, None, None)}, goal) is None   # a missing figure is never filled in
+
+
+# ---------------------------------------------------------------------------------------------------------------- Google and Meta + Google (Upstack basis)
+def pday(d, spend=100.0, imp=20000.0, sess=300.0, atc=45.0, nc=3.0, rev=240.0):
+    return {"day": d, "spend": spend, "impressions": imp, "sessions": sess, "add_to_carts": atc, "nc_customers": nc, "nc_revenue": rev}
+
+
+def pcolumn(**kw):
+    return F.column({D(2026, 11, 1): pday(D(2026, 11, 1), **kw)}, "x", "history", "X", D(2026, 11, 1), D(2026, 11, 1), F.PAID)
+
+
+def test_platform_view_ratios_come_from_sums_and_each_has_its_denominator():
+    frame = {D(2026, 11, i): pday(D(2026, 11, i)) for i in (1, 2)}
+    m = F.column(frame, "x", "recent", "X", D(2026, 11, 1), D(2026, 11, 2), F.PAID)["m"]
+    assert (m["cpm"], m["visit_rate"], m["atc_rate"], m["atc_to_customer"], m["aov"], m["nc_roas"]) == (5.0, 0.015, 0.15, 6 / 90, 80.0, 2.4)
+    assert (m["cpa"], m["cost_per_session"], m["cost_per_atc"]) == (200 / 6, 200 / 600, 200 / 90)
+    assert "link_clicks" not in m and "landing_page_views" not in m          # steps Google does not report are not shown, never filled in
+
+
+def test_platform_view_drivers_add_up_to_the_change_in_return():
+    a, b = pcolumn(), pcolumn(spend=130.0, imp=22000.0, sess=290.0, atc=40.0, nc=2.0, rev=170.0)
+    d = F.drivers(b, a, "before", F.PAID)
+    assert set(d["terms"]) == {k for k, _, _ in F.PAID_DRIVERS} and abs(sum(d["terms"].values()) - d["change"]) < 1e-12
+    assert abs(d["change"] - (170 / 130 - 240 / 100)) < 1e-12 and d["terms"]["cpm"] < 0
+    assert {k for k, *_ in F.PAID_ROWS} >= {k for k, _, _ in F.PAID_DRIVERS} | {"nc_roas", "spend"}
+
+
+def test_platform_view_blank_new_customers_blank_the_return():
+    frame = {D(2026, 11, 1): pday(D(2026, 11, 1)), D(2026, 11, 2): {**pday(D(2026, 11, 2)), "nc_customers": None, "nc_revenue": None}}
+    m = F.column(frame, "x", "recent", "X", D(2026, 11, 1), D(2026, 11, 2), F.PAID)["m"]
+    assert m["spend"] == 200.0 and m["nc_roas"] is None and m["cpa"] is None and m["atc_to_customer"] is None
+
+
+def test_pixel_rows_fill_quiet_days_with_zero_but_a_broken_pull_writes_nothing():
+    got = {(D(2026, 11, 1), "Meta Ads"): [10.0, 12.0, 3.0, 2.0], (D(2026, 11, 2), "Meta Ads"): [11.0, 13.0, 4.0, 2.0], (D(2026, 11, 1), "Google Ads"): [5.0, 6.0, 1.0, 1.0]}
+    rows = J.build_pixel(got, D(2026, 11, 1), D(2026, 11, 2))
+    assert len(rows) == 4 and (D(2026, 11, 2), "Google Ads", 0.0, 0.0, 0.0, 0.0) in rows
+    import pytest
+    from etl import db
+    with pytest.raises(db.JobFailed):
+        J.build_pixel({k: v for k, v in got.items() if k[1] == "Meta Ads"}, D(2026, 11, 1), D(2026, 11, 2))
+    with pytest.raises(db.JobFailed):
+        J.build_pixel({(D(2026, 11, 1), "Meta Ads"): [1.0] * 4, (D(2026, 11, 1), "Google Ads"): [1.0] * 4}, D(2026, 11, 1), D(2026, 11, 3))   # Meta on 1 of 3 days

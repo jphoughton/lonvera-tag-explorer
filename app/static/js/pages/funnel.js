@@ -20,6 +20,10 @@ export const ROWS = [
   ['nc_purchases', 'Purchases', count, 1, true], ['cpa', 'CPA', money, -1], ['aov', 'AOV', money, 1], ['nc_roas', 'NC-ROAS', cell((v) => F2.format(v)), 1],
 ];
 
+// the formats a platform view names for its rows (the API sends names, the page owns the formats)
+const FORMATS = { dollars, money, count, pct, pct0, roas: cell((v) => F2.format(v)) };
+const rowsOf = (d) => (d.rows ? d.rows.map(([key, label, f, better, isCount]) => [key, label, FORMATS[f], better, isCount]) : ROWS);
+
 // the background of a value: strength 0..1, sign says green (good) or red (bad)
 const tint = (s) => (Math.abs(s) < 0.04 ? null : `background: color-mix(in srgb, var(${s > 0 ? '--good' : '--bad'}) ${Math.round(Math.min(1, Math.abs(s)) * 34)}%, var(--panel))`);
 
@@ -44,7 +48,7 @@ function table(d, selected) {
   const cls = (c, i, extra = '') => `num${i === firstRecent ? ' funnel-split' : ''}${c.key === selected ? ' funnel-picked' : ''}${extra}`;
   const head = h('tr', null, h('th', { class: 'funnel-metric', scope: 'col', 'aria-label': 'Metric' }),
     cols.map((c, i) => h('th', { class: cls(c, i), scope: 'col', 'data-col': c.key }, h('span', { class: 'funnel-period' }, c.label), h('span', { class: 'funnel-range' }, c.range))));
-  const body = ROWS.map(([key, label, f, better, isCount]) => {
+  const body = rowsOf(d).map(([key, label, f, better, isCount]) => {
     const scale = rowScale(cols, key, better, isCount);
     return h('tr', { class: key === 'nc_roas' ? 'funnel-total' : null, 'data-key': key }, h('th', { class: 'funnel-metric', scope: 'row' }, label),
       cols.map((c, i) => { const s = scale(c); return h('td', { class: cls(c, i), 'data-col': c.key, style: s === null ? null : tint(s) }, f(c.m[key])); }));
@@ -62,11 +66,11 @@ function table(d, selected) {
         h('span', { class: 'funnel-track' }, bar(v)));
     }));
   const dbody = [
-    h('tr', { class: 'funnel-group' }, h('th', { class: 'funnel-metric', scope: 'rowgroup' }, 'Impact on NC-ROAS'), h('td', { colspan: cols.length }, d.target ? `Against ${targetLabel}: how far each metric put the period above or below it. Click any period to chart it above.` : 'No finished month to compare with yet.')),
+    h('tr', { class: 'funnel-group' }, h('th', { class: 'funnel-metric', scope: 'rowgroup' }, `Impact on ${d.return_name || 'NC-ROAS'}`), h('td', { colspan: cols.length }, d.target ? `Against ${targetLabel}: how far each metric put the period above or below it. Click any period to chart it above.` : 'No finished month to compare with yet.')),
     ...d.driver_rows.map((r) => driverRow(r.key, r.label, (c) => (c.drivers.terms ? c.drivers.terms[r.key] : null))),
     driverRow('change', 'Gap to target', (c) => c.drivers.change, ' funnel-total'),
   ];
-  return h('div', { class: 'funnel-scroll', tabindex: '0', role: 'region', 'aria-label': 'Meta funnel by period' },
+  return h('div', { class: 'funnel-scroll', tabindex: '0', role: 'region', 'aria-label': `${d.title || 'Meta funnel'} by period` },
     h('table', { class: 'funnel-table', 'data-testid': 'funnel-table' }, h('thead', null, head), h('tbody', null, body), h('tbody', null, dbody)));
 }
 
@@ -182,7 +186,7 @@ function impactPanel(d, start, onTarget, onShow) {
   };
   pick.addEventListener('change', () => show(pick.value));
   show(first);
-  const controls = h('div', { class: 'funnel-head' }, h('h3', { class: 'funnel-h3' }, 'Impact on NC-ROAS'), h('label', { class: 'funnel-pick' }, 'Period ', pick), d.target ? h('label', { class: 'funnel-pick' }, 'Target ', goal) : null);
+  const controls = h('div', { class: 'funnel-head' }, h('h3', { class: 'funnel-h3' }, `Impact on ${d.return_name || 'NC-ROAS'}`), h('label', { class: 'funnel-pick' }, 'Period ', pick), d.target ? h('label', { class: 'funnel-pick' }, 'Target ', goal) : null);
   return { el: h('div', { class: 'funnel-impact' }, controls, body), show };
 }
 
@@ -190,27 +194,36 @@ const SOURCES = 'A product is read from the campaign name; Mixed and other holds
 const TERMS = 'NC-ROAS: new-customer return on ad spend, Meta only. It differs from the total NC ROAS in the story above and from the any-click figure on other pages. CPM: cost per 1,000 impressions. CTR: link clicks / impressions. CP ATC: cost per add to cart. AOV: average order value.';
 const SCALE = 'Colour: green is better and red is worse than the middle of that row’s whole periods. Spend is not coloured; counts are coloured only for whole periods.';
 const MOVED = 'Impact: every period is measured against one target period, the finished month with the highest NC-ROAS unless you pick another. The six metrics multiply to NC-ROAS exactly, so their points add up to the gap from the target (before rounding).';
+const MOVED_PAID = 'Impact: every period is measured against one target period, the finished month with the highest return unless you pick another. The five metrics multiply to the return exactly, so their points add up to the gap from the target (before rounding).';
+const TERMS_PAID = 'NC-ROAS: new-customer return on ad spend on the basis above; it differs from the Meta view. CPM: cost per 1,000 impressions. Impressions To Sessions: Upstack pixel sessions / impressions (the pixel sees the visit, so this stands in for CTR and clicks to page view). ATC: add to cart. CP ATC: cost per add to cart. NC CPA: cost per new customer. AOV: average order value.';
+const PLATFORM_CHOICES = [['meta', 'Meta'], ['google', 'Google'], ['both', 'Meta + Google']];
 const ACCOUNTS = [['all', 'All ad accounts'], ['main', 'Main account only']];
 
 const PRODUCT_CHOICES = [['', 'All products'], ['vita-bull', 'Vita Bull'], ['beef-liver', 'Beef Liver'], ['boneflex', 'Boneflex'], ['mixed', 'Mixed and other']];
 
-export function funnelSection(d, { account, product, selected, onAccount, onTarget, onProduct }) {
-  const prods = h('span', { class: 'segs', role: 'group', 'aria-label': 'Product', 'data-testid': 'funnel-product' }, PRODUCT_CHOICES.map(([key, label]) => h('button', {
+export function funnelSection(d, { account, product, platform = 'meta', selected, onAccount, onTarget, onProduct, onPlatform }) {
+  const paid = platform !== 'meta';
+  const plats = h('span', { class: 'segs', role: 'group', 'aria-label': 'Platform', 'data-testid': 'funnel-platform' }, PLATFORM_CHOICES.map(([key, label]) => h('button', {
+    type: 'button', class: 'seg', 'aria-pressed': String(key === platform), 'data-platform': key, onclick: () => onPlatform && onPlatform(key),
+  }, label)));
+  const prods = paid ? null : h('span', { class: 'segs', role: 'group', 'aria-label': 'Product', 'data-testid': 'funnel-product' }, PRODUCT_CHOICES.map(([key, label]) => h('button', {
     type: 'button', class: 'seg', 'aria-pressed': String(key === product), 'data-product': key || 'all', onclick: () => onProduct(key),
   }, label)));
-  const segs = h('span', { class: 'segs', role: 'group', 'aria-label': 'Meta ad accounts', 'data-testid': 'funnel-account' }, ACCOUNTS.map(([key, label]) => h('button', {
+  const segs = paid ? null : h('span', { class: 'segs', role: 'group', 'aria-label': 'Meta ad accounts', 'data-testid': 'funnel-account' }, ACCOUNTS.map(([key, label]) => h('button', {
     type: 'button', class: 'seg', 'aria-pressed': String(key === account), 'data-account': key, onclick: () => onAccount(key),
   }, label)));
-  const top = h('div', { class: 'funnel-head' }, h('h2', { class: 'dly-h2' }, product ? `Meta funnel: ${PRODUCT_CHOICES.find((c) => c[0] === product)[1]}` : 'Meta funnel'), prods, segs, d.loaded ? h('span', { class: 'dly-small', 'data-testid': 'funnel-through' }, `Data through ${fmt.day(d.through)}`) : null);
+  const heading = paid ? d.title || 'Funnel' : product ? `Meta funnel: ${PRODUCT_CHOICES.find((c) => c[0] === product)[1]}` : 'Meta funnel';
+  const top = h('div', { class: 'funnel-head' }, h('h2', { class: 'dly-h2' }, heading), plats, prods, segs, d.loaded ? h('span', { class: 'dly-small', 'data-testid': 'funnel-through' }, `Data through ${fmt.day(d.through)}`) : null);
+  const basis = paid && d.basis ? h('p', { class: 'dly-small funnel-key', 'data-testid': 'funnel-basis' }, d.basis) : null;
   if (!d.loaded) return h('section', { class: 'dly-section' }, top, h('p', { class: 'note-line', 'data-testid': 'funnel-empty' }, d.message));
   const el = table(d, selected);
   const byProduct = product ? null : productPanel(d);
   const impact = impactPanel(d, selected, onTarget, byProduct && byProduct.show);
   el.addEventListener('click', (e) => { const t = e.target.closest('[data-col]'); if (t) impact.show(t.dataset.col); });
-  const sec = h('section', { class: 'dly-section', 'data-testid': 'funnel-section' }, top, impact.el, el,
+  const sec = h('section', { class: 'dly-section', 'data-testid': 'funnel-section' }, top, basis, impact.el, el,
     h('div', { class: 'dly-small funnel-key' }, SCALE),
     byProduct ? byProduct.el : null,
-    h('details', { class: 'dly-details', 'data-testid': 'funnel-sources' }, h('summary', null, 'Sources and definitions'), [SOURCES, MOVED, TERMS].map((t) => h('p', { class: 'note-line dly-note' }, t))));
+    h('details', { class: 'dly-details', 'data-testid': 'funnel-sources' }, h('summary', null, 'Sources and definitions'), (paid ? [d.basis, MOVED_PAID, TERMS_PAID] : [SOURCES, MOVED, TERMS]).map((t) => h('p', { class: 'note-line dly-note' }, t))));
   requestAnimationFrame(() => { el.scrollLeft = el.scrollWidth; });          // narrow screens open on the latest columns
   return sec;
 }

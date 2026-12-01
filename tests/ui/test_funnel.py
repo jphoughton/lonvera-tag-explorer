@@ -112,3 +112,31 @@ def test_product_switch_filters_the_funnel_and_keeps_the_target_month(page):
     assert page.locator("[data-testid=funnel-byproduct]").count() == 0
     page.locator("[data-testid=funnel-product] [data-product=all]").click()
     expect(page.locator("[data-testid=funnel-byproduct]")).to_be_visible()
+
+
+def test_platform_switch_shows_google_and_meta_plus_google_on_the_upstack_basis(page):
+    goto(page, "/daily?view=month")
+    expect(page.locator("[data-testid=funnel-platform] [data-platform=meta]")).to_have_attribute("aria-pressed", "true")
+    page.locator("[data-testid=funnel-platform] [data-platform=google]").click()
+    page.wait_for_function("() => location.search.includes('platform=google')")
+    expect(page.locator("[data-testid=funnel-section] h2")).to_have_text("Google funnel")
+    assert page.locator("[data-testid=funnel-product]").count() == 0 and page.locator("[data-testid=funnel-account]").count() == 0      # no product or account split off Meta
+    assert "no link clicks, landing page views or adds to cart" in page.locator("[data-testid=funnel-basis]").inner_text()           # the missing steps are said on the card
+    labels = [x.inner_text() for x in page.locator("[data-testid=funnel-table] tbody:first-of-type th").all()]
+    assert "Clicks" not in labels and "Page Views" not in labels and labels[-1] == "NC-ROAS" and "Sessions" in labels
+    cell(page, "nc_roas", "m05").click()
+    steps = [x.get_attribute("data-step") for x in page.locator("[data-testid=funnel-waterfall] .wf-col").all()]
+    assert steps == ["from", "cpm", "visit_rate", "atc_rate", "atc_to_customer", "aov", "to"]
+    vals = [num(x) for x in page.locator("[data-testid=funnel-waterfall] .wf-value").all_inner_texts()]
+    assert abs(vals[0] + sum(vals[1:-1]) - vals[-1]) < 0.005 * 7
+    expect(cell(page, "spend", "last3")).to_have_text("$60")                                          # Google: 3 x $20
+    page.locator("[data-testid=funnel-platform] [data-platform=both]").click()
+    page.wait_for_function("() => location.search.includes('platform=both')")
+    expect(page.locator("[data-testid=funnel-section] h2")).to_have_text("Meta + Google funnel")
+    expect(page.locator("[data-testid=funnel-table] tr.funnel-group th")).to_have_text("Impact on Total NC ROAS")
+    expect(cell(page, "spend", "last3")).to_have_text("$390")                                         # (Google 20 + Meta 110) x 3
+    expect(cell(page, "nc_customers", "last3")).to_have_text("30")                                    # actual new customers, once
+    page.screenshot(path=str(SHOTS / "funnel_platform_both.png"), full_page=True)
+    page.locator("[data-testid=funnel-platform] [data-platform=meta]").click()
+    page.wait_for_function("() => !location.search.includes('platform=')")
+    expect(page.locator("[data-testid=funnel-section] h2")).to_have_text("Meta funnel")

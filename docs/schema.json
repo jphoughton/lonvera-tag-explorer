@@ -30801,6 +30801,76 @@
    "examples": []
   },
   {
+   "name": "public.funnel_pixel_daily",
+   "schema": "public",
+   "relation": "funnel_pixel_daily",
+   "kind": "table",
+   "group": "meta",
+   "purpose": "Upstack pixel funnel steps by ad source (Meta Ads, Google Ads): sessions, page views, adds to cart and checkouts started per day. Feeds the Google and Meta + Google views of the Story funnel.",
+   "grain": "one row per (day, source)",
+   "primary_key": [
+    "day",
+    "source"
+   ],
+   "foreign_keys": [],
+   "source": "etl.funnel_daily: Upstack /api/query, measures tracked.sessions, tracked.page_views, tracked.add_to_carts, tracked.initiate_checkouts, dimension utm_source",
+   "refresh": "nightly in the etl service (non-fatal step), trailing 35 days replaced; gaps since 2026-01-01 are refilled (python -m etl.funnel_daily --pixel-only backfills)",
+   "coverage": "2026-01-01 through yesterday (Pacific)",
+   "caveats": [
+    "This is Upstack's own site pixel, one definition for both platforms, NOT Meta's reported landing page views or adds to cart (funnel_daily): never mix the two in one ratio.",
+    "The pixel records no reliable purchase event here (purchases come from orders), so purchases are not stored.",
+    "Google reports no landing page views or adds to cart of its own in this database; these pixel steps are the only add-to-cart figure for Google.",
+    "A quiet day of a source is stored as zero only when the source has other days in the window; a source with no rows at all fails the job."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "day",
+     "type": "date",
+     "nullable": false,
+     "description": "Pacific day."
+    },
+    {
+     "name": "source",
+     "type": "text",
+     "nullable": false,
+     "description": "'Meta Ads' | 'Google Ads': the utm_source of the session."
+    },
+    {
+     "name": "sessions",
+     "type": "numeric(18,0)",
+     "nullable": false,
+     "description": "Upstack pixel sessions from this source."
+    },
+    {
+     "name": "page_views",
+     "type": "numeric(18,0)",
+     "nullable": false,
+     "description": "Upstack pixel page views."
+    },
+    {
+     "name": "add_to_carts",
+     "type": "numeric(18,0)",
+     "nullable": false,
+     "description": "Upstack pixel add-to-cart events."
+    },
+    {
+     "name": "initiate_checkouts",
+     "type": "numeric(18,0)",
+     "nullable": false,
+     "description": "Upstack pixel checkouts started."
+    },
+    {
+     "name": "loaded_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the row was last written."
+    }
+   ],
+   "examples": []
+  },
+  {
    "name": "public.funnel_product_daily",
    "schema": "public",
    "relation": "funnel_product_daily",

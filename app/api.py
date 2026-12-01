@@ -90,7 +90,8 @@ def no_attribution_products():
 
 @bp.get("/api/funnel")
 def funnel():
-    """Meta funnel by day, week or month (grain, end), then month to date, last 7 and last 3 days (account=all|main), each with what moved NC-ROAS; see app/funnel.py."""
+    """Meta funnel by day, week or month (grain, end), then month to date, last 7 and last 3 days (account=all|main), each with what moved NC-ROAS; see app/funnel.py.
+    platform=google|both returns the same card on Upstack's basis (no product or account split)."""
     account = request.args.get("account", "all")
     if account not in fnl.ACCOUNTS:
         raise q.ApiError(400, "account must be all or main")
@@ -107,6 +108,11 @@ def funnel():
     product = request.args.get("product") or None
     if product and product not in dict(fnl.PRODUCTS):
         raise q.ApiError(400, "product must be vita-bull, beef-liver, boneflex or mixed")
+    platform = request.args.get("platform", "meta")
+    if platform not in fnl.PLATFORMS:
+        raise q.ApiError(400, "platform must be meta, google or both")
+    if platform != "meta":
+        return jsonify(fnl.paid_payload(db.get_conn(), platform, grain=grain, end=end, target=target))
     return jsonify(fnl.payload(db.get_conn(), account, grain=grain, end=end, target=target, product=product))
 
 
