@@ -1,7 +1,7 @@
 #!/bin/sh
 # ETL service entrypoint (Railway cron): migrate, then the daily refresh. Exits non-zero on failure so the
 # Railway deployment is marked failed (visible in the dashboard / notifications).
-# Usage: run_etl.sh                -> python -m etl.run_daily, then etl.upstack_daily (Upstack source), then etl.stage_moves (Test to scale tables), then etl.projection_daily, then etl.amazon_mtd, then etl.inventory_snapshots (non-fatal), then etl.competitor_ads --if-sunday (non-fatal), then etl.assignment_tags (non-fatal), then etl.production_status (non-fatal), then etl.klaviyo --days 14 (non-fatal), then etl.meta_changes --days 3 (non-fatal), then etl.meta_pages (non-fatal), then etl.daily_story (non-fatal), then etl.auto_tag (non-fatal), then Sunday-only etl.competitor_chatter + etl.competitor_landing_pages (+ --own) (non-fatal) (all always run; non-zero if any failed)
+# Usage: run_etl.sh                -> python -m etl.run_daily, then etl.upstack_daily (Upstack source), then etl.funnel_daily (non-fatal), then etl.stage_moves (Test to scale tables), then etl.projection_daily, then etl.amazon_mtd, then etl.inventory_snapshots (non-fatal), then etl.competitor_ads --if-sunday (non-fatal), then etl.assignment_tags (non-fatal), then etl.production_status (non-fatal), then etl.klaviyo --days 14 (non-fatal), then etl.meta_changes --days 3 (non-fatal), then etl.meta_pages (non-fatal), then etl.daily_story (non-fatal), then etl.auto_tag (non-fatal), then Sunday-only etl.competitor_chatter + etl.competitor_landing_pages (+ --own) (non-fatal) (all always run; non-zero if any failed)
 # Usage: run_etl.sh                -> python -m etl.run_daily, then etl.upstack_daily (Upstack source), then etl.stage_moves (Test to scale tables), then etl.projection_daily, then etl.amazon_mtd, then etl.creative_priorities --if-sunday (non-fatal; runs AFTER the competitor step when that exists, it reads the competitor_concepts view), then etl.assignment_tags (non-fatal), then etl.production_status (non-fatal), then etl.klaviyo --days 14 (non-fatal), then etl.meta_changes --days 3 (non-fatal), then etl.meta_pages (non-fatal), then etl.daily_story (non-fatal), then etl.auto_tag (non-fatal), then Sunday-only etl.competitor_chatter + etl.competitor_landing_pages (+ --own) (non-fatal) (all always run; non-zero if any failed)
 #        run_etl.sh <module> [args] -> python -m etl.<module> [args]   (manual one-offs, e.g. `meta_pull --days 185`)
 set -eu
@@ -14,6 +14,8 @@ if [ "$#" -eq 0 ]; then
   # Upstack source (Meta | Upstack switch): own failure path, reads Meta's refreshed spend; its failure leaves the last good Upstack data in place
   up_rc=0
   python -m etl.upstack_daily || up_rc=$?
+  # Funnel view (/funnel): account-level Meta days + Upstack ad platform feed, trailing 35 days (first run backfills from 2026-01-01). NON-FATAL (etl_runs job funnel_daily).
+  python -m etl.funnel_daily || echo "[run_etl] etl.funnel_daily failed (exit $?), non-fatal; see etl_runs job funnel_daily" >&2
   # Test to scale tables: after BOTH data steps (they read family_daily and its Upstack twins); a failure keeps the last good rows and fails the run loudly
   sm_rc=0
   python -m etl.stage_moves || sm_rc=$?

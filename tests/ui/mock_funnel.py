@@ -1,0 +1,48 @@
+"""Mock of GET /api/funnel for tests/ui/mock_server.py: the REAL payload code in app/funnel.py over made-up days (2026-01-01 .. 2026-11-09).
+Per account and day: spend 100 (Main) / 10 (BackUp), impressions 1000 x spend / 50, link clicks, page views, adds to cart, new-customer purchases 2, revenue 150."""
+from __future__ import annotations
+
+import datetime as dt
+
+from flask import jsonify, request
+
+from app import funnel as F
+
+LAST = dt.date(2026, 11, 9)
+PER = {"Lonvera Main": dict(spend=100, impressions=2000, link_clicks=40, landing_page_views=30, add_to_carts=6, nc_purchases=2, nc_revenue=150),
+       "Lonvera BackUp": dict(spend=10, impressions=500, link_clicks=5, landing_page_views=4, add_to_carts=1, nc_purchases=0, nc_revenue=0)}
+
+
+class _Res:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def fetchone(self):
+        return self.rows[0]
+
+    def fetchall(self):
+        return self.rows
+
+
+class FakeConn:
+    def execute(self, sql, params):
+        if "max(day)" in sql:
+            return _Res([{"d": min(LAST, params[0]), "at": None}])
+        out, d = [], dt.date(2026, 1, 1)
+        while d <= params["b"]:
+            if d >= params["a"]:
+                n = len(params["accounts"])
+                out.append({"day": d, "n": n, "n_nc": n, **{k: sum(PER[a][k] for a in params["accounts"]) for k in F.SUMS}})
+            d += dt.timedelta(days=1)
+        return _Res(out)
+
+
+def register(app, deps):
+    Bad = deps["Bad"]
+
+    @app.get("/api/funnel")
+    def funnel_mock():
+        account = request.args.get("account", "all")
+        if account not in F.ACCOUNTS:
+            raise Bad("account must be all or main")
+        return jsonify(F.payload(FakeConn(), account, today=LAST + dt.timedelta(days=1)))
