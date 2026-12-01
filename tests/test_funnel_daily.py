@@ -72,3 +72,16 @@ def test_drivers_add_up_to_the_change_in_nc_roas():
     assert d["terms"]["cpm"] < 0                                          # cost per 1,000 impressions rose (50.0 to 57.1): that takes return away
     nothing = F.drivers(b, col(0, 0, 0, 0, 0, 0, 0), "before")
     assert nothing["change"] is None and nothing["terms"] is None
+
+
+def test_target_is_the_best_finished_month():
+    frame = {}
+    for mon, rev in ((1, 90), (2, 150), (3, 400)):
+        a = D(2026, mon, 1)
+        for i in range(31):
+            x = a + dt.timedelta(days=i)
+            if x.month == mon and x <= D(2026, 3, 20):
+                frame[x] = {**day(x), "nc_revenue": float(rev)}
+    got = F.month_targets(frame, D(2026, 3, 20))
+    assert [c["key"] for c in got] == ["2026-01", "2026-02"]               # the open month is never a target, however good it looks
+    assert max(got, key=lambda c: c["m"]["nc_roas"])["key"] == "2026-02"

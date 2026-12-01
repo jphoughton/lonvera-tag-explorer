@@ -101,7 +101,10 @@ def funnel():
         end = dt.date.fromisoformat(request.args["end"]) if request.args.get("end") else None
     except ValueError:
         raise q.ApiError(400, "end must be a date like 2026-11-29") from None
-    return jsonify(fnl.payload(db.get_conn(), account, grain=grain, end=end))
+    target = request.args.get("target")
+    if target and not re.fullmatch(r"\d{4}-\d{2}", target):
+        raise q.ApiError(400, "target must be a month like 2026-04")
+    return jsonify(fnl.payload(db.get_conn(), account, grain=grain, end=end, target=target))
 
 
 @bp.get("/api/products")

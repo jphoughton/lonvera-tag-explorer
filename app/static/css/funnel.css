@@ -29,6 +29,8 @@ table.funnel-table tr.funnel-driver td { padding-bottom: 4px; }
 .funnel-impact { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 8px 0; max-width: 1000px; }
 .funnel-h3 { margin: 0; font-size: 14px; }
 .funnel-impact select { font: inherit; padding: 3px 6px; }
+.funnel-pick { font-size: 12px; color: var(--muted); }
+table.funnel-table tr.funnel-driver td.funnel-is-target { background: var(--head-bg); font-weight: 700; }
 .wf { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; overflow-x: auto; font-variant-numeric: tabular-nums; }
 .wf-col { flex: 1 1 0; min-width: 62px; text-align: center; }
 .wf-plot { position: relative; height: 210px; margin-top: 8px; border-bottom: 1px solid var(--muted); }
