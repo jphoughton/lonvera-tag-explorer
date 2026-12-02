@@ -20,12 +20,16 @@ def own(ctx, base_url):
 
 
 @pytest.fixture()
-def comp(ctx, base_url):
+def comp(ctx, base_url, page):
     def set_mode(tags="on", lp=True, own=True):
         ctx.request.post(base_url + f"/__test/competitors/tags?mode={tags}")
         ctx.request.post(base_url + f"/__test/competitors/lp?on={'1' if lp else '0'}")
         ctx.request.post(base_url + f"/__test/competitors/own?on={'1' if own else '0'}")
     yield set_mode
+    try:                                            # let in-flight image requests finish before the mock goes back to 'off' (they would 404 and fail the page's console check)
+        page.wait_for_load_state("networkidle", timeout=5000)
+    except Exception:
+        pass
     for u in ("tags?mode=off", "lp?on=0", "own?on=0"):
         ctx.request.post(base_url + "/__test/competitors/" + u)
 

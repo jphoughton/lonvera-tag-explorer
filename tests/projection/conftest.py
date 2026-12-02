@@ -89,3 +89,11 @@ def pytest_collection_modifyitems(config, items) -> None:
     sync API cannot start a second session in the same thread while one is open. Every other directory starts its own, so the UI tests run last."""
     ui = _HERE / "ui"
     items.sort(key=lambda it: 1 if ui in Path(str(it.path)).resolve().parents else 0)          # a stable sort: the order inside each group is unchanged
+
+
+@pytest.fixture(autouse=True)
+def _pinned_projection_today(monkeypatch):
+    """The projection fixtures describe the business on 2026-11-03 (Nov 2026 the first open plan month). Pin the one projection clock to that day so the
+    suite does not rot when the calendar rolls over; a test that needs another day sets PROJECTION_TODAY itself (monkeypatch undoes both)."""
+    monkeypatch.setenv("PROJECTION_TODAY", "2026-11-03")
+    yield
