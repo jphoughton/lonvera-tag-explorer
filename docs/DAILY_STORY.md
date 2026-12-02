@@ -37,3 +37,5 @@ Order: `ANTHROPIC_API_KEY` (Messages API, `claude-fable-5-2`), else the headless
 ## Limits
 
 No Meta change log (unless the feed exists), no checkout or payment events, no promotions or price changes, no site changes except landing page content hashes (history from 2026-11-11). Order mix starts 2026-07-16, placement 2026-10-12, Klaviyo 2026-07-13. Patterns are correlation, not cause.
+
+Funnel table rows (Meta view; every Story column is a ratio of the column's sums): Spend, CPM, Impressions, CTRs, Clicks, Clicks To Page View, Page Views, Cost Per Page View, ATC Rate, ATC Total, CP ATC, ATC / Purchase, Purchases, **Clicks To Purchase** (new-customer purchases / Clicks, the `conv_rate` ratio in `app/funnel.py`; 2 decimals, green is higher), CPA, AOV, NC-ROAS. Clicks To Purchase is not an Impact factor (NC-ROAS = AOV x conversion x clicks / spend already uses the other rows) and is omitted from the Google and Meta + Google views, which have no link clicks. A day the feed does not cover shows a dash.

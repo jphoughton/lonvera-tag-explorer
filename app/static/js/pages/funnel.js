@@ -17,7 +17,7 @@ export const ROWS = [
   ['spend', 'Spend', dollars, 0, true], ['cpm', 'CPM', money, -1], ['impressions', 'Impressions', count, 1, true], ['ctr', 'CTRs', pct, 1], ['link_clicks', 'Clicks', count, 1, true],
   ['click_to_page_view', 'Clicks To Page View', pct, 1], ['landing_page_views', 'Page Views', count, 1, true], ['cost_per_page_view', 'Cost Per Page View', money, -1],
   ['atc_rate', 'ATC Rate', pct, 1], ['add_to_carts', 'ATC Total', count, 1, true], ['cost_per_atc', 'CP ATC', money, -1], ['atc_to_purchase', 'ATC / Purchase', pct0, 1],
-  ['nc_purchases', 'Purchases', count, 1, true], ['cpa', 'CPA', money, -1], ['aov', 'AOV', money, 1], ['nc_roas', 'NC-ROAS', cell((v) => F2.format(v)), 1],
+  ['nc_purchases', 'Purchases', count, 1, true], ['conv_rate', 'Clicks To Purchase', pct, 1], ['cpa', 'CPA', money, -1], ['aov', 'AOV', money, 1], ['nc_roas', 'NC-ROAS', cell((v) => F2.format(v)), 1],
 ];
 
 // the formats a platform view names for its rows (the API sends names, the page owns the formats)
@@ -191,7 +191,7 @@ function impactPanel(d, start, onTarget, onShow) {
 }
 
 const SOURCES = 'A product is read from the campaign name; Mixed and other holds the campaigns that name no single product. Meta: spend, impressions, link clicks, page views and adds to cart (ATC). Upstack ad platform feed: new-customer (NC) purchases and revenue, so CPA (cost per acquisition) and ATC / Purchase divide one source by the other.';
-const TERMS = 'NC-ROAS: new-customer return on ad spend, Meta only. It differs from the total NC ROAS in the story above and from the any-click figure on other pages. CPM: cost per 1,000 impressions. CTR: link clicks / impressions. CP ATC: cost per add to cart. AOV: average order value.';
+const TERMS = 'NC-ROAS: new-customer return on ad spend, Meta only. It differs from the total NC ROAS in the story above and from the any-click figure on other pages. CPM: cost per 1,000 impressions. CTR: link clicks / impressions. CP ATC: cost per add to cart. Clicks To Purchase: new-customer purchases per click (purchases / clicks). AOV: average order value.';
 const SCALE = 'Colour: green is better and red is worse than the middle of that row’s whole periods. Spend is not coloured; counts are coloured only for whole periods.';
 const MOVED = 'Impact: every period is measured against one target period, the finished month with the highest NC-ROAS unless you pick another. The six metrics multiply to NC-ROAS exactly, so their points add up to the gap from the target (before rounding).';
 const MOVED_PAID = 'Impact: every period is measured against one target period, the finished month with the highest return unless you pick another. The five metrics multiply to the return exactly, so their points add up to the gap from the target (before rounding).';
