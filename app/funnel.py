@@ -19,12 +19,20 @@ FIRST_DAY = dt.date(2025, 11, 1)             # funnel_daily starts here (2026-01
 ACCOUNTS = {"all": ("Lonvera Main", "Lonvera BackUp"), "main": ("Lonvera Main",)}
 SUMS = ("spend", "impressions", "link_clicks", "landing_page_views", "add_to_carts", "nc_purchases", "nc_revenue")
 NC = ("nc_purchases", "nc_revenue")
+# NC Sessions: Upstack first-time visitors (tracked.new_visitors) of the sessions whose utm_source is the platform; a column needs it on every day (NULL is not zero).
+# Account-level (the pixel has no ad account or product), so the rows are hidden on a Main-only or product view.
+META_SUMS = SUMS + ("new_visitors", "meta_purchases")
+META_NC = NC + ("new_visitors", "meta_purchases")      # meta_purchases: Meta-reported (returning customers included); Meta Conv Rate = meta_purchases / link_clicks
+NC_SESSIONS_ROWS = ("new_visitors", "nc_conv_rate")
+NEW_VISITORS_SQL = "SELECT day, source, new_visitors FROM funnel_pixel_daily WHERE source = ANY(%(sources)s) AND day BETWEEN %(a)s AND %(b)s"
 SQL = """SELECT day, count(*) AS n, count(nc_purchases) AS n_nc, sum(spend) AS spend, sum(impressions) AS impressions, sum(link_clicks) AS link_clicks,
-                sum(landing_page_views) AS landing_page_views, sum(add_to_carts) AS add_to_carts, sum(nc_purchases) AS nc_purchases, sum(nc_revenue) AS nc_revenue
+                sum(landing_page_views) AS landing_page_views, sum(add_to_carts) AS add_to_carts, sum(nc_purchases) AS nc_purchases, sum(nc_revenue) AS nc_revenue,
+                count(meta_purchases) AS n_mp, sum(meta_purchases) AS meta_purchases
          FROM funnel_daily WHERE account = ANY(%(accounts)s) AND day BETWEEN %(a)s AND %(b)s GROUP BY day"""
 # the same, by product (campaign name); 'mixed' = campaigns naming no single product
 PRODUCT_SQL = """SELECT product, day, count(*) AS n, count(nc_purchases) AS n_nc, sum(spend) AS spend, sum(impressions) AS impressions, sum(link_clicks) AS link_clicks,
-                        sum(landing_page_views) AS landing_page_views, sum(add_to_carts) AS add_to_carts, sum(nc_purchases) AS nc_purchases, sum(nc_revenue) AS nc_revenue
+                        sum(landing_page_views) AS landing_page_views, sum(add_to_carts) AS add_to_carts, sum(nc_purchases) AS nc_purchases, sum(nc_revenue) AS nc_revenue,
+                        count(meta_purchases) AS n_mp, sum(meta_purchases) AS meta_purchases
                  FROM funnel_product_daily WHERE account = ANY(%(accounts)s) AND day BETWEEN %(a)s AND %(b)s GROUP BY product, day"""
 PRODUCTS = (("vita-bull", "Vita Bull"), ("beef-liver", "Beef Liver"), ("boneflex", "Boneflex"), ("mixed", "Mixed and other"))
 NAMED = ("vita-bull", "beef-liver", "boneflex")
@@ -42,7 +50,8 @@ class Spec:
 
 def _meta_ratios(m: dict) -> dict:
     spend, imp, clicks, lpv, atc, ncp, ncv = (m[k] for k in SUMS)
-    return dict(cpm=None if _div(spend, imp) is None else _div(spend, imp) * 1000, ctr=_div(clicks, imp), click_to_page_view=_div(lpv, clicks),
+    nv = m.get("new_visitors")
+    return dict(nc_conv_rate=_div(ncp, nv), meta_conv_rate=_div(m.get("meta_purchases"), clicks), cpm=None if _div(spend, imp) is None else _div(spend, imp) * 1000, ctr=_div(clicks, imp), click_to_page_view=_div(lpv, clicks),
                 cost_per_page_view=_div(spend, lpv), atc_rate=_div(atc, lpv), cost_per_atc=_div(spend, atc), atc_to_purchase=_div(ncp, atc),
                 cpa=_div(spend, ncp), aov=_div(ncv, ncp), nc_roas=_div(ncv, spend), cplc=_div(spend, clicks), conv_rate=_div(ncp, clicks), link_to_atc=_div(atc, clicks))
 
@@ -63,14 +72,14 @@ def column(frame: dict, key: str, kind: str, label: str, a: dt.date, b: dt.date,
     spec = spec or META
     rows = [frame.get(d) for d in _days(a, b)]
     full = all(r is not None for r in rows)
-    m = {k: (sum(float(r[k]) for r in rows) if full and (k not in spec.nc or all(r[k] is not None for r in rows)) else None) for k in spec.sums}
+    m = {k: (sum(float(r[k]) for r in rows) if full and (k not in spec.nc or all(r.get(k) is not None for r in rows)) else None) for k in spec.sums}
     m.update(spec.ratios(m))
     return {"key": key, "kind": kind, "label": label, "from": a.isoformat(), "to": b.isoformat(), "range": _range_label(a, b), "complete": full, "m": m}
 
 
 # NC-ROAS = (1000 / CPM) x CTR x click to page view x ATC rate x ATC to purchase x AOV, exactly (every other count cancels), so a move splits into these six steps.
 DRIVERS = (("cpm", "CPM", -1), ("ctr", "CTRs", 1), ("click_to_page_view", "Clicks To Page View", 1), ("atc_rate", "ATC Rate", 1), ("atc_to_purchase", "ATC / Purchase", 1), ("aov", "AOV", 1))
-META = Spec(SUMS, NC, _meta_ratios, DRIVERS)
+META = Spec(META_SUMS, META_NC, _meta_ratios, DRIVERS)
 GRAINS = ("day", "week", "month")
 PERIODS = {"day": 14, "week": 12}
 
@@ -169,13 +178,13 @@ def month_targets(frame: dict, latest: dt.date, spec: Spec | None = None) -> lis
 
 
 # ---------------------------------------------------------------------------------------------------------------- Google and Meta + Google (Upstack basis)
-PAID_SUMS = ("spend", "impressions", "sessions", "add_to_carts", "nc_customers", "nc_revenue")
-PAID_NC = ("nc_customers", "nc_revenue")
+PAID_SUMS = ("spend", "impressions", "sessions", "add_to_carts", "nc_customers", "nc_revenue", "new_visitors")
+PAID_NC = ("nc_customers", "nc_revenue", "new_visitors")
 PLATFORMS = ("meta", "google", "both")
 
 
 def _paid_ratios(m: dict) -> dict:
-    spend, imp, sess, atc, nc, rev = (m[k] for k in PAID_SUMS)
+    spend, imp, sess, atc, nc, rev = (m[k] for k in PAID_SUMS[:6])
     return dict(cpm=None if _div(spend, imp) is None else _div(spend, imp) * 1000, visit_rate=_div(sess, imp), cost_per_session=_div(spend, sess), atc_rate=_div(atc, sess),
                 cost_per_atc=_div(spend, atc), atc_to_customer=_div(nc, atc), cpa=_div(spend, nc), aov=_div(rev, nc), nc_roas=_div(rev, spend))
 
@@ -187,7 +196,7 @@ PAID = Spec(PAID_SUMS, PAID_NC, _paid_ratios, PAID_DRIVERS)
 PAID_ROWS = [["spend", "Spend", "dollars", 0, True], ["cpm", "CPM", "money", -1, False], ["impressions", "Impressions", "count", 1, True], ["visit_rate", "Impressions To Sessions", "pct", 1, False],
              ["sessions", "Sessions", "count", 1, True], ["cost_per_session", "Cost Per Session", "money", -1, False], ["atc_rate", "ATC Rate", "pct", 1, False],
              ["add_to_carts", "ATC Total", "count", 1, True], ["cost_per_atc", "CP ATC", "money", -1, False], ["atc_to_customer", "New Customers / ATC", "pct0", 1, False],
-             ["nc_customers", "New Customers", "count", 1, True], ["cpa", "NC CPA", "money", -1, False], ["aov", "AOV", "money", 1, False], ["nc_roas", "NC-ROAS", "roas", 1, False]]
+             ["new_visitors", "NC Sessions", "count", 1, True], ["nc_customers", "New Customers", "count", 1, True], ["cpa", "NC CPA", "money", -1, False], ["aov", "AOV", "money", 1, False], ["nc_roas", "NC-ROAS", "roas", 1, False]]
 PLATFORM_INFO = {
     "google": {"title": "Google funnel", "return_name": "NC-ROAS",
                "basis": "Google: spend and impressions are Google's own (through Upstack). Sessions and adds to cart (ATC) are Upstack's site pixel for sessions whose source is Google Ads. "
@@ -202,7 +211,7 @@ PAID_SQL = {
     "google": "SELECT day, sum(spend) AS spend, sum(impressions) AS impressions, sum(nc) AS nc_customers, sum(nc_rev) AS nc_revenue FROM google_daily WHERE day BETWEEN %(a)s AND %(b)s GROUP BY day",
     "meta": "SELECT day, count(*) AS n, sum(spend) AS spend, sum(impressions) AS impressions FROM funnel_daily WHERE day BETWEEN %(a)s AND %(b)s GROUP BY day",
     "orders": "SELECT day, nc_orders AS nc_customers, nc_rev AS nc_revenue FROM upstack_orders_daily WHERE day BETWEEN %(a)s AND %(b)s",
-    "pixel": "SELECT day, source, sessions, add_to_carts, loaded_at FROM funnel_pixel_daily WHERE day BETWEEN %(a)s AND %(b)s",
+    "pixel": "SELECT day, source, sessions, add_to_carts, new_visitors, loaded_at FROM funnel_pixel_daily WHERE day BETWEEN %(a)s AND %(b)s",
 }
 
 
@@ -222,7 +231,8 @@ def paid_frame(conn, platform: str, a: dt.date, b: dt.date) -> tuple[dict, dt.da
         px = pixel.get(day) or {}
         if any(src not in px for src in sources):
             continue
-        row = {"sessions": sum(float(px[src]["sessions"]) for src in sources), "add_to_carts": sum(float(px[src]["add_to_carts"]) for src in sources)}
+        row = {"sessions": sum(float(px[src]["sessions"]) for src in sources), "add_to_carts": sum(float(px[src]["add_to_carts"]) for src in sources),
+               "new_visitors": None if any(px[src]["new_visitors"] is None for src in sources) else sum(float(px[src]["new_visitors"]) for src in sources)}
         if platform == "google":
             row.update(spend=float(g["spend"]), impressions=float(g["impressions"]), nc_customers=float(g["nc_customers"]), nc_revenue=float(g["nc_revenue"]))
         elif day in meta and day in orders:
@@ -283,6 +293,12 @@ def payload(conn, account: str, today: dt.date | None = None, grain: str = "mont
     for r in frame.values():
         if r["n_nc"] != len(accounts):
             r["nc_purchases"] = r["nc_revenue"] = None
+        if r["n_mp"] != len(accounts):                                           # an account not loaded that day: a dash, not a partial sum
+            r["meta_purchases"] = None
+    visitors = {r["day"]: r["new_visitors"] for r in conn.execute(NEW_VISITORS_SQL, {"sources": ["Meta Ads"], "a": lo, "b": latest}).fetchall()}
+    show_sessions = account == "all" and not product                             # the pixel has neither ad account nor product
+    for d, r in frame.items():
+        r["new_visitors"] = visitors.get(d) if show_sessions else None
     months = month_targets(frame, latest)
     best = max(months, key=lambda c: c["m"]["nc_roas"]) if months else None
     goal = next((c for c in months if c["key"] == target), best)                # every column is measured against this one period: the best month unless another is picked
@@ -292,6 +308,8 @@ def payload(conn, account: str, today: dt.date | None = None, grain: str = "mont
             row = dict(r)
             if row["n_nc"] != len(accounts):
                 row["nc_purchases"] = row["nc_revenue"] = None
+            if row["n_mp"] != len(accounts):
+                row["meta_purchases"] = None
             by_product[row["product"]][row["day"]] = row
 
     def split(a, b):
@@ -329,6 +347,7 @@ def payload(conn, account: str, today: dt.date | None = None, grain: str = "mont
         add(f"last{n}", "recent", f"Last {n} Days", latest - dt.timedelta(days=n - 1), latest, latest)
     brief = lambda c: {"key": c["key"], "label": c["label"], "range": c["range"], "from": c["from"], "to": c["to"], "nc_roas": c["m"]["nc_roas"]}
     return {"loaded": True, "account": account, "grain": grain, "columns": cols, "through": latest.isoformat(), "behind": latest < yesterday, "loaded_at": last["at"],
+            "hide_rows": [] if show_sessions else list(NC_SESSIONS_ROWS),
             "driver_rows": [{"key": k, "label": label} for k, label, _ in DRIVERS], "target": {**brief(goal), "sums": {k: goal["m"][k] for k in SUMS}} if goal else None, "best": best_key,
             "targets": [brief(c) for c in months], "product": product, "product_rows": [{"key": k, "label": label} for k, label in PRODUCTS],
             "target_products": {k: v["m"] for k, v in goal_split.items()} if goal_split else None}

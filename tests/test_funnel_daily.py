@@ -18,14 +18,14 @@ def test_month_chunks():
 
 
 def test_build_places_campaigns_by_account_and_never_zero_fills_an_uncovered_day():
-    meta = {(D(2026, 11, 1), "Lonvera Main"): [1000.0, 10, 5, 4, 2], (D(2026, 11, 2), "Lonvera Main"): [900.0, 10, 5, 4, 2]}
+    meta = {(D(2026, 11, 1), "Lonvera Main"): [1000.0, 10, 5, 4, 2, 7], (D(2026, 11, 2), "Lonvera Main"): [900.0, 10, 5, 4, 2, 6]}
     feed = [feed_row(D(2026, 11, 1), "a", 3, 200.5), feed_row(D(2026, 11, 1), "a", 1, 50), feed_row(D(2026, 11, 1), "zzz", 7, 70)]
     rows, stats = J.build(meta, {"a": ("Lonvera Main", "vita-bull")}, feed, D(2026, 11, 1), D(2026, 11, 2))
     got = {(r[0], r[1]): r for r in rows}
     assert len(rows) == 4
-    assert got[(D(2026, 11, 1), "Lonvera Main")][7:] == (4.0, 250.5)
-    assert got[(D(2026, 11, 1), "Lonvera BackUp")][2:] == (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    assert got[(D(2026, 11, 2), "Lonvera Main")][7:] == (None, None)
+    assert got[(D(2026, 11, 1), "Lonvera Main")][7:] == (4.0, 250.5, 7)
+    assert got[(D(2026, 11, 1), "Lonvera BackUp")][2:] == (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    assert got[(D(2026, 11, 2), "Lonvera Main")][7:] == (None, None, 6)       # an uncovered feed day keeps Meta's own purchases
     assert stats == {"unplaced_feed_spend": 100.0, "unplaced_nc_purchases": 7.0, "days_without_feed": ["2026-11-02"]}
 
 
@@ -95,8 +95,8 @@ def test_campaign_names_place_one_product_or_mixed():
 
 
 def test_product_rows_cover_every_product_and_report_the_gap_from_the_account():
-    meta = {(D(2026, 11, 1), "Lonvera Main"): [1000.0, 10, 5, 4, 2]}
-    by_product = {(D(2026, 11, 1), "Lonvera Main", "vita-bull"): [600.0, 6, 3, 2, 1], (D(2026, 11, 1), "Lonvera Main", "mixed"): [399.0, 4, 2, 2, 1]}
+    meta = {(D(2026, 11, 1), "Lonvera Main"): [1000.0, 10, 5, 4, 2, 7]}
+    by_product = {(D(2026, 11, 1), "Lonvera Main", "vita-bull"): [600.0, 6, 3, 2, 1, 4], (D(2026, 11, 1), "Lonvera Main", "mixed"): [399.0, 4, 2, 2, 1, 3]}
     campaigns = {"a": ("Lonvera Main", "vita-bull"), "b": ("Lonvera Main", "mixed")}
     feed = [feed_row(D(2026, 11, 1), "a", 3, 200.0), feed_row(D(2026, 11, 1), "b", 1, 50.0), feed_row(D(2026, 11, 1), "zzz", 7, 70.0)]
     rows, _ = J.build(meta, campaigns, feed, D(2026, 11, 1), D(2026, 11, 1))
@@ -104,7 +104,7 @@ def test_product_rows_cover_every_product_and_report_the_gap_from_the_account():
     got, gap = J.build_products(by_product, campaigns, feed, rows)
     assert len(got) == 2 * len(J.PRODUCTS) and gap == {"product_spend_gap": -1.0, "account_spend": 1000.0}
     main = {r[2]: r for r in got if r[1] == "Lonvera Main"}
-    assert main["vita-bull"][8:] == (3.0, 200.0) and main["mixed"][8:] == (1.0, 50.0) and main["boneflex"][3:] == (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    assert main["vita-bull"][8:] == (3.0, 200.0, 4) and main["mixed"][8:] == (1.0, 50.0, 3) and main["boneflex"][3:] == (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
 
 def pcol(spend, ncp, ncv, imp=None):
@@ -167,15 +167,15 @@ def test_platform_view_blank_new_customers_blank_the_return():
 
 
 def test_pixel_rows_fill_quiet_days_with_zero_but_a_broken_pull_writes_nothing():
-    got = {(D(2026, 11, 1), "Meta Ads"): [10.0, 12.0, 3.0, 2.0], (D(2026, 11, 2), "Meta Ads"): [11.0, 13.0, 4.0, 2.0], (D(2026, 11, 1), "Google Ads"): [5.0, 6.0, 1.0, 1.0]}
+    got = {(D(2026, 11, 1), "Meta Ads"): [10.0, 12.0, 3.0, 2.0, 7.0], (D(2026, 11, 2), "Meta Ads"): [11.0, 13.0, 4.0, 2.0, 8.0], (D(2026, 11, 1), "Google Ads"): [5.0, 6.0, 1.0, 1.0, 4.0]}
     rows = J.build_pixel(got, D(2026, 11, 1), D(2026, 11, 2))
-    assert len(rows) == 4 and (D(2026, 11, 2), "Google Ads", 0.0, 0.0, 0.0, 0.0) in rows
+    assert len(rows) == 4 and (D(2026, 11, 2), "Google Ads", 0.0, 0.0, 0.0, 0.0, 0.0) in rows and (D(2026, 11, 1), "Meta Ads", 10.0, 12.0, 3.0, 2.0, 7.0) in rows
     import pytest
     from etl import db
     with pytest.raises(db.JobFailed):
         J.build_pixel({k: v for k, v in got.items() if k[1] == "Meta Ads"}, D(2026, 11, 1), D(2026, 11, 2))
     with pytest.raises(db.JobFailed):
-        J.build_pixel({(D(2026, 11, 1), "Meta Ads"): [1.0] * 4, (D(2026, 11, 1), "Google Ads"): [1.0] * 4}, D(2026, 11, 1), D(2026, 11, 3))   # Meta on 1 of 3 days
+        J.build_pixel({(D(2026, 11, 1), "Meta Ads"): [1.0] * 5, (D(2026, 11, 1), "Google Ads"): [1.0] * 5}, D(2026, 11, 1), D(2026, 11, 3))   # Meta on 1 of 3 days
 
 
 def _clicks_day(d, clicks, nc):
@@ -220,5 +220,129 @@ def test_clicks_to_purchase_is_not_an_impact_driver_and_the_impact_is_unchanged(
 
 def test_clicks_to_purchase_row_sits_between_purchases_and_cpa_in_the_meta_table_only():
     js = (ROOT / "app" / "static" / "js" / "pages" / "funnel.js").read_text()
-    assert "['nc_purchases', 'Purchases', count, 1, true], ['conv_rate', 'Clicks To Purchase', pct, 1], ['cpa'," in js
+    assert "['nc_purchases', 'Purchases', count, 1, true], ['conv_rate', 'Clicks To Purchase', pct, 1], " in js
     assert "conv_rate" not in [r[0] for r in F.PAID_ROWS]                           # Google / Meta + Google report no link clicks: no row there
+
+
+# ---------------------------------------------------------------------------------------------------------------- NC Sessions / NC Conv Rate rows
+def vday(d, visitors, nc=10.0, clicks=1000):
+    return {**_clicks_day(d, clicks, nc), "nc_purchases": nc, "new_visitors": visitors}
+
+
+def test_pixel_pull_asks_upstack_for_new_visitors_and_stores_it_beside_the_other_steps():
+    assert J.PIXEL_MEASURES[-1] == "tracked.new_visitors" and len(J.PIXEL_MEASURES) == 5
+    got = {(D(2026, 11, 1), "Meta Ads"): [1.0, 1.0, 1.0, 1.0, 9.0], (D(2026, 11, 1), "Google Ads"): [1.0, 1.0, 1.0, 1.0, 3.0]}
+    assert [r[-1] for r in J.build_pixel(got, D(2026, 11, 1), D(2026, 11, 1))] == [9.0, 3.0]
+    src = (ROOT / "etl" / "funnel_daily.py").read_text()
+    assert '"initiate_checkouts", "new_visitors"], rows)' in src                    # the nightly replace rewrites the new column with the rest of the settle window
+
+
+def test_nc_sessions_and_nc_conv_rate_are_ratios_of_period_sums_not_averages_of_daily_ratios():
+    frame = {D(2026, 11, 1): vday(D(2026, 11, 1), 1000, nc=10), D(2026, 11, 2): vday(D(2026, 11, 2), 100, nc=5)}
+    one = F.column(frame, "a", "history", "A", D(2026, 11, 1), D(2026, 11, 1))["m"]
+    both = F.column(frame, "b", "recent", "B", D(2026, 11, 1), D(2026, 11, 2))["m"]
+    assert one["new_visitors"] == 1000.0 and one["nc_conv_rate"] == 0.01
+    assert both["new_visitors"] == 1100.0 and both["nc_conv_rate"] == 15 / 1100 and both["nc_conv_rate"] != (0.01 + 0.05) / 2
+
+
+def test_nc_sessions_match_the_nov_24_30_sample_and_week_and_month_rollups_sum_days():
+    days = (2549, 4701, 3620, 1894, 1634, 1295, 1224)
+    frame = {D(2026, 11, 24 + i): vday(D(2026, 11, 24 + i), v, nc=0.0) for i, v in enumerate(days)}
+    wk = F.column(frame, "w", "history", "W", D(2026, 11, 24), D(2026, 11, 30))["m"]
+    assert wk["new_visitors"] == 16917.0
+    frame[D(2026, 11, 30)] = vday(D(2026, 11, 30), 1224, nc=54)
+    one = F.column(frame, "d", "history", "D", D(2026, 11, 30), D(2026, 11, 30))["m"]
+    assert round(one["nc_conv_rate"] * 100, 1) == 4.4
+    assert F.column({D(2026, 11, 24 + i): vday(D(2026, 11, 24 + i), v, nc=418 / 7) for i, v in enumerate(days)}, "w", "history", "W", D(2026, 11, 24), D(2026, 11, 30))["m"]["nc_conv_rate"] == 418 / 16917
+
+
+def test_nc_sessions_blank_on_any_uncovered_or_null_day_never_zero():
+    frame = {D(2026, 11, 1): vday(D(2026, 11, 1), 1000), D(2026, 11, 2): {**vday(D(2026, 11, 2), None)}, D(2026, 11, 4): vday(D(2026, 11, 4), 50)}
+    m = F.column(frame, "x", "recent", "X", D(2026, 11, 1), D(2026, 11, 2))["m"]
+    assert m["new_visitors"] is None and m["nc_conv_rate"] is None and m["conv_rate"] is not None      # the other rows are untouched
+    assert F.column(frame, "x", "recent", "X", D(2026, 11, 1), D(2026, 11, 4))["m"]["new_visitors"] is None   # Nov 3 is not covered at all
+    assert F.column({D(2026, 11, 1): vday(D(2026, 11, 1), 0)}, "z", "history", "Z", D(2026, 11, 1), D(2026, 11, 1))["m"]["nc_conv_rate"] is None   # zero visitors: no division
+    no_key = {D(2026, 11, 1): _clicks_day(D(2026, 11, 1), 1000, 10)}
+    assert F.column(no_key, "n", "history", "N", D(2026, 11, 1), D(2026, 11, 1))["m"]["new_visitors"] is None       # a product row has no such key
+
+
+def test_nc_conv_rate_is_blank_when_purchases_are_missing():
+    frame = {D(2026, 11, 1): {**vday(D(2026, 11, 1), 1000), "nc_purchases": None, "nc_revenue": None}}
+    assert F.column(frame, "x", "history", "X", D(2026, 11, 1), D(2026, 11, 1))["m"]["nc_conv_rate"] is None
+
+
+def test_platform_views_carry_nc_sessions_but_no_nc_conv_rate_or_meta_conv_rate():
+    keys = [r[0] for r in F.PAID_ROWS]
+    assert keys.index("new_visitors") == keys.index("nc_customers") - 1
+    assert "nc_conv_rate" not in keys and "meta_conv_rate" not in keys
+    frame = {D(2026, 11, 1): {**pday(D(2026, 11, 1)), "new_visitors": 200.0}, D(2026, 11, 2): {**pday(D(2026, 11, 2)), "new_visitors": 300.0}}
+    m = F.column(frame, "x", "recent", "X", D(2026, 11, 1), D(2026, 11, 2), F.PAID)["m"]
+    assert m["new_visitors"] == 500.0 and "nc_conv_rate" not in m
+    frame[D(2026, 11, 2)]["new_visitors"] = None
+    assert F.column(frame, "x", "recent", "X", D(2026, 11, 1), D(2026, 11, 2), F.PAID)["m"]["new_visitors"] is None
+    assert F.column(frame, "x", "recent", "X", D(2026, 11, 1), D(2026, 11, 2), F.PAID)["m"]["spend"] == 200.0      # the other rows still show
+
+
+def test_new_rows_do_not_change_the_impact_factors_or_their_numbers():
+    assert [k for k, _, _ in F.DRIVERS] == ["cpm", "ctr", "click_to_page_view", "atc_rate", "atc_to_purchase", "aov"]
+    assert [k for k, _, _ in F.PAID_DRIVERS] == ["cpm", "visit_rate", "atc_rate", "atc_to_customer", "aov"]
+    def cols(visitors):
+        mk = lambda s, imp, cl, lpv, atc, n, v: F.column({D(2026, 11, 1): {"day": D(2026, 11, 1), "spend": s, "impressions": imp, "link_clicks": cl, "landing_page_views": lpv,
+                                                                          "add_to_carts": atc, "nc_purchases": n, "nc_revenue": v, "new_visitors": visitors}}, "x", "history", "X", D(2026, 11, 1), D(2026, 11, 1))
+        return mk(1200, 21000, 640, 500, 55, 9, 640), mk(1000, 20000, 500, 400, 50, 10, 700)
+    with_v, without_v = F.drivers(*cols(777.0), "t"), F.drivers(*cols(None), "t")
+    assert with_v == without_v and abs(sum(with_v["terms"].values()) - with_v["change"]) < 1e-12
+
+
+def test_rows_sit_between_atc_purchase_and_purchases_and_between_clicks_to_purchase_and_cpa():
+    js = (ROOT / "app" / "static" / "js" / "pages" / "funnel.js").read_text()
+    assert ("['atc_to_purchase', 'ATC / Purchase', pct0, 1],\n  ['new_visitors', 'NC Sessions', count, 1, true], ['nc_purchases', 'Purchases', count, 1, true], "
+            "['conv_rate', 'Clicks To Purchase', pct, 1], ['nc_conv_rate', 'NC Conv Rate', pct, 1], ['meta_conv_rate', 'Meta Conv Rate', pct, 1], ['cpa',") in js
+    assert "ROWS.filter((r) => !(d.hide_rows || []).includes(r[0]))" in js
+
+
+# ---------------------------------------------------------------------------------------------------------------- Meta Conv Rate row
+def mday(d, clicks, mp, nc=5.0):
+    return {**_clicks_day(d, clicks, nc), "meta_purchases": mp}
+
+
+def test_pull_reads_meta_purchases_with_the_ad_level_priority():
+    from etl.resolver import pick
+    r = {"spend": "1", "impressions": "2", "inline_link_clicks": "3", "actions": [{"action_type": "purchase", "value": "5"}, {"action_type": "omni_purchase", "value": "9"}]}
+    assert J._five(r)[5] == pick(r["actions"]) == 9.0                                 # omni_purchase first, as meta_ad_daily.meta_purchases
+    assert J._five({"actions": [{"action_type": "purchase", "value": "5"}]})[5] == 5.0 and J._five({})[5] == 0.0
+    assert '"nc_revenue", "meta_purchases"], rows)' in (ROOT / "etl" / "funnel_daily.py").read_text()
+
+
+def test_meta_conv_rate_is_a_ratio_of_sums_not_an_average_of_daily_ratios():
+    frame = {D(2026, 11, 1): mday(D(2026, 11, 1), 1000, 30), D(2026, 11, 2): mday(D(2026, 11, 2), 100, 20)}
+    one = F.column(frame, "a", "history", "A", D(2026, 11, 1), D(2026, 11, 1))["m"]["meta_conv_rate"]
+    both = F.column(frame, "b", "recent", "B", D(2026, 11, 1), D(2026, 11, 2))["m"]["meta_conv_rate"]
+    assert one == 0.03 and both == 50 / 1100 and both != (0.03 + 0.2) / 2
+
+
+def test_meta_conv_rate_is_blank_on_any_unloaded_day_and_needs_no_new_customer_feed():
+    frame = {D(2026, 11, 1): mday(D(2026, 11, 1), 1000, 30), D(2026, 11, 2): mday(D(2026, 11, 2), 100, None)}
+    m = F.column(frame, "x", "recent", "X", D(2026, 11, 1), D(2026, 11, 2))["m"]
+    assert m["meta_purchases"] is None and m["meta_conv_rate"] is None and m["conv_rate"] is not None
+    assert F.column(frame, "x", "recent", "X", D(2026, 11, 1), D(2026, 11, 3))["m"]["meta_conv_rate"] is None          # Nov 3 not covered
+    no_feed = {D(2026, 11, 1): {**mday(D(2026, 11, 1), 1000, 30), "nc_purchases": None, "nc_revenue": None}}
+    m = F.column(no_feed, "n", "history", "N", D(2026, 11, 1), D(2026, 11, 1))["m"]
+    assert m["meta_conv_rate"] == 0.03 and m["conv_rate"] is None                                                       # independent of the Upstack feed
+    assert F.column({D(2026, 11, 1): mday(D(2026, 11, 1), 0, 0)}, "z", "history", "Z", D(2026, 11, 1), D(2026, 11, 1))["m"]["meta_conv_rate"] is None
+
+
+def test_meta_conv_rate_row_order_caption_and_no_platform_view_row():
+    js = (ROOT / "app" / "static" / "js" / "pages" / "funnel.js").read_text()
+    assert "['nc_conv_rate', 'NC Conv Rate', pct, 1], ['meta_conv_rate', 'Meta Conv Rate', pct, 1], ['cpa'," in js
+    assert "Meta-reported purchases per link click (Meta attribution, includes returning customers)" in js
+    assert "meta_conv_rate" not in [r[0] for r in F.PAID_ROWS]
+    assert "meta_conv_rate" not in F.NC_SESSIONS_ROWS                                                                   # shown on every Meta variant, hidden on none
+
+
+def test_impact_still_unchanged_with_meta_purchases_present():
+    def cols(mp):
+        mk = lambda s, imp, cl, lpv, atc, n, v: F.column({D(2026, 11, 1): {"day": D(2026, 11, 1), "spend": s, "impressions": imp, "link_clicks": cl, "landing_page_views": lpv,
+                                                                          "add_to_carts": atc, "nc_purchases": n, "nc_revenue": v, "meta_purchases": mp}}, "x", "history", "X", D(2026, 11, 1), D(2026, 11, 1))
+        return mk(1200, 21000, 640, 500, 55, 9, 640), mk(1000, 20000, 500, 400, 50, 10, 700)
+    assert F.drivers(*cols(321.0), "t") == F.drivers(*cols(None), "t")

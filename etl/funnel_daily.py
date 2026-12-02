@@ -1,6 +1,7 @@
 """Funnel view data (/funnel): table funnel_daily, one row per day and Meta ad account from 2025-11-01.
 
-  * Meta (read-only Graph GETs, account level, one row per day): spend, impressions, link clicks, landing page views, adds to cart: the Ads Manager columns.
+  * Meta (read-only Graph GETs, account level, one row per day): spend, impressions, link clicks, landing page views, adds to cart: the Ads Manager columns, and
+    meta_purchases (migration 291: Meta's own purchase count, resolver.pick, returning customers included) for the Meta Conv Rate row.
   * Upstack ad platform feed (/api/query-channel-details, campaign grain, Pacific days): channel.new_customer_purchases and channel.new_customer_purchases_value.
     The feed has no account column, so each campaign is placed by the campaign ids Meta lists for each account over the same window.
     This is NOT the any-click 30-day new-customer basis of the other pages (etl/upstack_daily.py).
@@ -8,7 +9,7 @@
   * By product (table funnel_product_daily): the same figures per campaign and day (Meta campaign-level daily rows + the feed's campaign rows), each campaign placed
     in a product by its NAME; a campaign naming no single product is 'mixed'. The feed reports by campaign, so a mixed campaign cannot be split further.
 
-  * Upstack pixel steps by ad source (table funnel_pixel_daily, migration 289): sessions, page views, adds to cart and checkouts started for the sessions whose utm_source is
+  * Upstack pixel steps by ad source (table funnel_pixel_daily, migration 289): sessions, page views, adds to cart, checkouts started and new visitors (first-time visitors, migration 290) for the sessions whose utm_source is
     Meta Ads or Google Ads, from Upstack /api/query. One definition for both platforms: the only add-to-cart figure Google has here (Google reports none of its own). It feeds the
     Google and Meta + Google views of the Story funnel; the Meta view keeps Meta's own numbers. Written in its own transaction after the Meta part, with its own gap check.
 
@@ -28,7 +29,7 @@ import sys
 import time
 
 from . import db, meta_api, upstack_api
-from .resolver import pick_atc, pick_clicks, pick_lpv
+from .resolver import pick, pick_atc, pick_clicks, pick_lpv
 
 FIRST_DAY = dt.date(2025, 11, 1)
 DAYS = 35
@@ -66,11 +67,13 @@ def _paged(url, params, what) -> list[dict]:
 
 
 def _five(r: dict) -> list[float]:
-    return [float(r.get("spend") or 0), float(r.get("impressions") or 0), pick_clicks(r), pick_lpv(r.get("actions")), pick_atc(r.get("actions"))]
+    """[spend, impressions, link clicks, landing page views, adds to cart, Meta purchases]: six values, the name is historical. Purchases = resolver.pick, the same
+    action priority as meta_ad_daily.meta_purchases (omni_purchase, else purchase, else the pixel purchase); Meta's attribution, returning customers included."""
+    return [float(r.get("spend") or 0), float(r.get("impressions") or 0), pick_clicks(r), pick_lpv(r.get("actions")), pick_atc(r.get("actions")), pick(r.get("actions"))]
 
 
 def pull_meta(token: str, since: dt.date, until: dt.date) -> tuple[dict, dict]:
-    """-> ({(day, account): [spend, impressions, link_clicks, lpv, atc]}, {campaign_id: (account, product)}, {(day, account, product): the same five}).
+    """-> ({(day, account): [spend, impressions, link_clicks, lpv, atc, meta_purchases]}, {campaign_id: (account, product)}, {(day, account, product): the same five}).
     Days without delivery get no entry here (build() zero-fills)."""
     days, campaigns, by_product = {}, {}, {}
     for acct, name in meta_api.ACCOUNTS:
@@ -83,7 +86,7 @@ def pull_meta(token: str, since: dt.date, until: dt.date) -> tuple[dict, dict]:
                 product = classify_product(r.get("campaign_name", ""))
                 campaigns[str(r["campaign_id"])] = (name, product)
                 key = (dt.date.fromisoformat(r["date_start"]), name, product)
-                got = by_product.get(key, [0.0] * 5)
+                got = by_product.get(key, [0.0] * 6)
                 by_product[key] = [x + y for x, y in zip(got, _five(r))]
     return days, campaigns, by_product
 
@@ -117,9 +120,9 @@ def build(meta_days: dict, campaigns: dict, feed: list[tuple], since: dt.date, u
         if not known:
             uncovered.append(d.isoformat())
         for _acct, name in meta_api.ACCOUNTS:
-            m = meta_days.get((d, name), [0.0] * 5)
+            m = meta_days.get((d, name), [0.0] * 6)
             v = nc.get((d, name), [0.0, 0.0]) if known else [None, None]
-            rows.append((d, name, round(m[0], 2), m[1], m[2], m[3], m[4], v[0], None if v[1] is None else round(v[1], 2)))
+            rows.append((d, name, round(m[0], 2), m[1], m[2], m[3], m[4], v[0], None if v[1] is None else round(v[1], 2), m[5]))
         d += dt.timedelta(days=1)
     return rows, {"unplaced_feed_spend": round(unplaced[0], 2), "unplaced_nc_purchases": unplaced[1], "days_without_feed": uncovered}
 
@@ -138,10 +141,10 @@ def build_products(by_product: dict, campaigns: dict, feed: list[tuple], rows: l
         day, account, spend, covered = r[0], r[1], r[2], r[7] is not None
         total += spend
         for product in PRODUCTS:
-            m = by_product.get((day, account, product), [0.0] * 5)
+            m = by_product.get((day, account, product), [0.0] * 6)
             v = nc.get((day, account, product), [0.0, 0.0]) if covered else [None, None]
             parts += m[0]
-            out.append((day, account, product, round(m[0], 2), m[1], m[2], m[3], m[4], v[0], None if v[1] is None else round(v[1], 2)))
+            out.append((day, account, product, round(m[0], 2), m[1], m[2], m[3], m[4], v[0], None if v[1] is None else round(v[1], 2), m[5]))
     return out, {"product_spend_gap": round(parts - total, 2), "account_spend": round(total, 2)}
 
 
@@ -162,9 +165,9 @@ def window_start(conn, until: dt.date, days: int) -> dt.date:
 
 def write(conn, rows: list[tuple], since: dt.date, until: dt.date, product_rows: list[tuple] | None = None) -> None:
     conn.execute("DELETE FROM funnel_daily WHERE day BETWEEN %s AND %s", (since, until))
-    db.bulk_copy(conn, "funnel_daily", ["day", "account", "spend", "impressions", "link_clicks", "landing_page_views", "add_to_carts", "nc_purchases", "nc_revenue"], rows)
+    db.bulk_copy(conn, "funnel_daily", ["day", "account", "spend", "impressions", "link_clicks", "landing_page_views", "add_to_carts", "nc_purchases", "nc_revenue", "meta_purchases"], rows)
     conn.execute("DELETE FROM funnel_product_daily WHERE day BETWEEN %s AND %s", (since, until))
-    db.bulk_copy(conn, "funnel_product_daily", ["day", "account", "product", "spend", "impressions", "link_clicks", "landing_page_views", "add_to_carts", "nc_purchases", "nc_revenue"], product_rows or [])
+    db.bulk_copy(conn, "funnel_product_daily", ["day", "account", "product", "spend", "impressions", "link_clicks", "landing_page_views", "add_to_carts", "nc_purchases", "nc_revenue", "meta_purchases"], product_rows or [])
 
 
 def run(conn, token: str, client: upstack_api.Client, since: dt.date, until: dt.date, dry_run: bool = False) -> tuple[list[tuple], dict]:
@@ -186,11 +189,11 @@ def run(conn, token: str, client: upstack_api.Client, since: dt.date, until: dt.
 
 
 PIXEL_SOURCES = ("Meta Ads", "Google Ads")
-PIXEL_MEASURES = ("tracked.sessions", "tracked.page_views", "tracked.add_to_carts", "tracked.initiate_checkouts")
+PIXEL_MEASURES = ("tracked.sessions", "tracked.page_views", "tracked.add_to_carts", "tracked.initiate_checkouts", "tracked.new_visitors")
 
 
 def pull_pixel(client: upstack_api.Client, since: dt.date, until: dt.date) -> dict[tuple, list[float]]:
-    """{(day, source): [sessions, page_views, add_to_carts, initiate_checkouts]} for Meta Ads and Google Ads, a month at a time (Upstack /api/query, dimension utm_source)."""
+    """{(day, source): [sessions, page_views, add_to_carts, initiate_checkouts, new_visitors]} for Meta Ads and Google Ads, a month at a time (Upstack /api/query, dimension utm_source)."""
     out: dict[tuple, list[float]] = {}
     for a, b in month_chunks(since, until):
         body = {"pixelId": client.pixel, "granularity": "day", "timezone": upstack_api.TIMEZONE, "dateRange": {"start": a.isoformat(), "end": b.isoformat()},
@@ -213,7 +216,7 @@ def build_pixel(got: dict, since: dt.date, until: dt.date) -> list[tuple]:
     rows, d = [], since
     while d <= until:
         for src in PIXEL_SOURCES:
-            rows.append((d, src, *got.get((d, src), [0.0] * 4)))
+            rows.append((d, src, *got.get((d, src), [0.0] * len(PIXEL_MEASURES))))
         d += dt.timedelta(days=1)
     return rows
 
@@ -235,7 +238,7 @@ def run_pixel(conn, client: upstack_api.Client, since: dt.date, until: dt.date, 
     if not dry_run:
         with conn.transaction():
             conn.execute("DELETE FROM funnel_pixel_daily WHERE day BETWEEN %s AND %s", (since, until))
-            db.bulk_copy(conn, "funnel_pixel_daily", ["day", "source", "sessions", "page_views", "add_to_carts", "initiate_checkouts"], rows)
+            db.bulk_copy(conn, "funnel_pixel_daily", ["day", "source", "sessions", "page_views", "add_to_carts", "initiate_checkouts", "new_visitors"], rows)
     return rows
 
 

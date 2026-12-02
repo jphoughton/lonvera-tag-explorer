@@ -17,12 +17,17 @@ export const ROWS = [
   ['spend', 'Spend', dollars, 0, true], ['cpm', 'CPM', money, -1], ['impressions', 'Impressions', count, 1, true], ['ctr', 'CTRs', pct, 1], ['link_clicks', 'Clicks', count, 1, true],
   ['click_to_page_view', 'Clicks To Page View', pct, 1], ['landing_page_views', 'Page Views', count, 1, true], ['cost_per_page_view', 'Cost Per Page View', money, -1],
   ['atc_rate', 'ATC Rate', pct, 1], ['add_to_carts', 'ATC Total', count, 1, true], ['cost_per_atc', 'CP ATC', money, -1], ['atc_to_purchase', 'ATC / Purchase', pct0, 1],
-  ['nc_purchases', 'Purchases', count, 1, true], ['conv_rate', 'Clicks To Purchase', pct, 1], ['cpa', 'CPA', money, -1], ['aov', 'AOV', money, 1], ['nc_roas', 'NC-ROAS', cell((v) => F2.format(v)), 1],
+  ['new_visitors', 'NC Sessions', count, 1, true], ['nc_purchases', 'Purchases', count, 1, true], ['conv_rate', 'Clicks To Purchase', pct, 1], ['nc_conv_rate', 'NC Conv Rate', pct, 1], ['meta_conv_rate', 'Meta Conv Rate', pct, 1], ['cpa', 'CPA', money, -1], ['aov', 'AOV', money, 1], ['nc_roas', 'NC-ROAS', cell((v) => F2.format(v)), 1],
 ];
+
+// what a row means, shown when the row label is hovered
+const NC_SESSIONS_TIP = 'First-time visitors (Upstack), the closest measure of new-customer sessions';
+const META_CONV_TIP = 'Meta-reported purchases per link click (Meta attribution, includes returning customers)';
+const ROW_TIPS = { new_visitors: NC_SESSIONS_TIP, nc_conv_rate: 'New-customer purchases (the Purchases row) / NC Sessions (first-time visitors, Upstack)', meta_conv_rate: META_CONV_TIP };
 
 // the formats a platform view names for its rows (the API sends names, the page owns the formats)
 const FORMATS = { dollars, money, count, pct, pct0, roas: cell((v) => F2.format(v)) };
-const rowsOf = (d) => (d.rows ? d.rows.map(([key, label, f, better, isCount]) => [key, label, FORMATS[f], better, isCount]) : ROWS);
+const rowsOf = (d) => (d.rows ? d.rows.map(([key, label, f, better, isCount]) => [key, label, FORMATS[f], better, isCount]) : ROWS.filter((r) => !(d.hide_rows || []).includes(r[0])));
 
 // the background of a value: strength 0..1, sign says green (good) or red (bad)
 const tint = (s) => (Math.abs(s) < 0.04 ? null : `background: color-mix(in srgb, var(${s > 0 ? '--good' : '--bad'}) ${Math.round(Math.min(1, Math.abs(s)) * 34)}%, var(--panel))`);
@@ -50,7 +55,7 @@ function table(d, selected) {
     cols.map((c, i) => h('th', { class: cls(c, i), scope: 'col', 'data-col': c.key }, h('span', { class: 'funnel-period' }, c.label), h('span', { class: 'funnel-range' }, c.range))));
   const body = rowsOf(d).map(([key, label, f, better, isCount]) => {
     const scale = rowScale(cols, key, better, isCount);
-    return h('tr', { class: key === 'nc_roas' ? 'funnel-total' : null, 'data-key': key }, h('th', { class: 'funnel-metric', scope: 'row' }, label),
+    return h('tr', { class: key === 'nc_roas' ? 'funnel-total' : null, 'data-key': key }, h('th', { class: 'funnel-metric', scope: 'row', title: ROW_TIPS[key] || null }, label),
       cols.map((c, i) => { const s = scale(c); return h('td', { class: cls(c, i), 'data-col': c.key, style: s === null ? null : tint(s) }, f(c.m[key])); }));
   });
   // impact: how many ROAS points each metric added to or took from NC-ROAS in that column, with a bar from the cell's centre
@@ -191,11 +196,11 @@ function impactPanel(d, start, onTarget, onShow) {
 }
 
 const SOURCES = 'A product is read from the campaign name; Mixed and other holds the campaigns that name no single product. Meta: spend, impressions, link clicks, page views and adds to cart (ATC). Upstack ad platform feed: new-customer (NC) purchases and revenue, so CPA (cost per acquisition) and ATC / Purchase divide one source by the other.';
-const TERMS = 'NC-ROAS: new-customer return on ad spend, Meta only. It differs from the total NC ROAS in the story above and from the any-click figure on other pages. CPM: cost per 1,000 impressions. CTR: link clicks / impressions. CP ATC: cost per add to cart. Clicks To Purchase: new-customer purchases per click (purchases / clicks). AOV: average order value.';
+const TERMS = 'NC-ROAS: new-customer return on ad spend, Meta only. It differs from the total NC ROAS in the story above and from the any-click figure on other pages. CPM: cost per 1,000 impressions. CTR: link clicks / impressions. CP ATC: cost per add to cart. Clicks To Purchase: new-customer purchases per click (purchases / clicks). NC Sessions: first-time visitors (Upstack), the closest measure of new-customer sessions, for sessions whose source is Meta Ads; shown on the all-accounts, all-products view only. NC Conv Rate: new-customer purchases / NC Sessions. Meta Conv Rate: Meta-reported purchases per link click (Meta attribution, includes returning customers). AOV: average order value.';
 const SCALE = 'Colour: green is better and red is worse than the middle of that row’s whole periods. Spend is not coloured; counts are coloured only for whole periods.';
 const MOVED = 'Impact: every period is measured against one target period, the finished month with the highest NC-ROAS unless you pick another. The six metrics multiply to NC-ROAS exactly, so their points add up to the gap from the target (before rounding).';
 const MOVED_PAID = 'Impact: every period is measured against one target period, the finished month with the highest return unless you pick another. The five metrics multiply to the return exactly, so their points add up to the gap from the target (before rounding).';
-const TERMS_PAID = 'NC-ROAS: new-customer return on ad spend on the basis above; it differs from the Meta view. CPM: cost per 1,000 impressions. Impressions To Sessions: Upstack pixel sessions / impressions (the pixel sees the visit, so this stands in for CTR and clicks to page view). ATC: add to cart. CP ATC: cost per add to cart. NC CPA: cost per new customer. AOV: average order value.';
+const TERMS_PAID = 'NC-ROAS: new-customer return on ad spend on the basis above; it differs from the Meta view. CPM: cost per 1,000 impressions. Impressions To Sessions: Upstack pixel sessions / impressions (the pixel sees the visit, so this stands in for CTR and clicks to page view). ATC: add to cart. CP ATC: cost per add to cart. NC CPA: cost per new customer. NC Sessions: first-time visitors (Upstack), the closest measure of new-customer sessions, for sessions whose source is the platform (both: the sum of Meta Ads and Google Ads). AOV: average order value.';
 const PLATFORM_CHOICES = [['meta', 'Meta'], ['google', 'Google'], ['both', 'Meta + Google']];
 const ACCOUNTS = [['all', 'All ad accounts'], ['main', 'Main account only']];
 
