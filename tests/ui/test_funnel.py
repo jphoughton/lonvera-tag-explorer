@@ -7,7 +7,7 @@ from conftest import SHOTS
 
 pytestmark = pytest.mark.mock_only
 LABELS = ["Spend", "CPM", "Impressions", "CTRs", "Clicks", "Clicks To Page View", "Page Views", "Cost Per Page View", "ATC Rate", "ATC Total", "CP ATC",
-          "ATC / Purchase", "Purchases", "CPA", "AOV", "NC-ROAS"]
+          "ATC / Purchase", "Purchases", "Clicks To Purchase", "CPA", "AOV", "NC-ROAS"]
 
 
 def goto(page, url="/funnel"):

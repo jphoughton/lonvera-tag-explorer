@@ -176,3 +176,49 @@ def test_pixel_rows_fill_quiet_days_with_zero_but_a_broken_pull_writes_nothing()
         J.build_pixel({k: v for k, v in got.items() if k[1] == "Meta Ads"}, D(2026, 11, 1), D(2026, 11, 2))
     with pytest.raises(db.JobFailed):
         J.build_pixel({(D(2026, 11, 1), "Meta Ads"): [1.0] * 4, (D(2026, 11, 1), "Google Ads"): [1.0] * 4}, D(2026, 11, 1), D(2026, 11, 3))   # Meta on 1 of 3 days
+
+
+def _clicks_day(d, clicks, nc):
+    return {"day": d, "spend": 100.0, "impressions": 2000, "link_clicks": clicks, "landing_page_views": 30, "add_to_carts": 6,
+            "nc_purchases": nc, "nc_revenue": None if nc is None else 150.0}
+
+
+def test_clicks_to_purchase_is_ratio_of_sums_not_average_of_daily_ratios():
+    frame = {D(2026, 11, 1): _clicks_day(D(2026, 11, 1), 1000, 10), D(2026, 11, 2): _clicks_day(D(2026, 11, 2), 100, 5)}
+    day1 = F.column(frame, "a", "history", "A", D(2026, 11, 1), D(2026, 11, 1))["m"]["conv_rate"]
+    both = F.column(frame, "b", "recent", "B", D(2026, 11, 1), D(2026, 11, 2))["m"]["conv_rate"]
+    assert day1 == 0.01 and both == 15 / 1100 and both != (0.01 + 0.05) / 2     # 1.36%, not 3%
+
+
+def test_clicks_to_purchase_matches_the_story_sample_values():
+    # the Story table's Nov 30 2026 column, MTD, last 7 and last 3 days (clicks, purchases) as one-day frames holding the period sums
+    for clicks, nc, want in ((2426, 54, 2.23), (153259, 2551, 1.66), (33652, 418, 1.24), (9374, 179, 1.91)):
+        one = {D(2026, 11, 30): _clicks_day(D(2026, 11, 30), clicks, nc)}
+        assert round(F.column(one, "d", "history", "D", D(2026, 11, 30), D(2026, 11, 30))["m"]["conv_rate"] * 100, 2) == want
+
+
+def test_clicks_to_purchase_is_blank_without_the_feed_or_a_covered_day():
+    frame = {D(2026, 11, 1): _clicks_day(D(2026, 11, 1), 1000, 10), D(2026, 11, 2): _clicks_day(D(2026, 11, 2), 100, None)}
+    assert F.column(frame, "x", "recent", "X", D(2026, 11, 1), D(2026, 11, 2))["m"]["conv_rate"] is None
+    gap = F.column(frame, "x", "recent", "X", D(2026, 11, 1), D(2026, 11, 3))["m"]["conv_rate"]
+    assert gap is None                                                              # a day the account does not cover is a dash, never 0
+    zero_clicks = {D(2026, 11, 1): _clicks_day(D(2026, 11, 1), 0, 0)}
+    assert F.column(zero_clicks, "x", "history", "X", D(2026, 11, 1), D(2026, 11, 1))["m"]["conv_rate"] is None
+
+
+def test_clicks_to_purchase_is_not_an_impact_driver_and_the_impact_is_unchanged():
+    assert "conv_rate" not in {k for k, _, _ in F.DRIVERS}
+    assert [k for k, _, _ in F.DRIVERS] == ["cpm", "ctr", "click_to_page_view", "atc_rate", "atc_to_purchase", "aov"]
+    def col(spend, imp, clicks, lpv, atc, ncp, ncv):
+        frame = {D(2026, 11, 1): {"day": D(2026, 11, 1), "spend": spend, "impressions": imp, "link_clicks": clicks, "landing_page_views": lpv, "add_to_carts": atc,
+                                  "nc_purchases": ncp, "nc_revenue": ncv}}
+        return F.column(frame, "x", "history", "X", D(2026, 11, 1), D(2026, 11, 1))
+    d = F.drivers(col(1200, 21000, 640, 500, 55, 9, 640), col(1000, 20000, 500, 400, 50, 10, 700), "before")
+    assert set(d["terms"]) == {k for k, _, _ in F.DRIVERS}
+    assert abs(sum(d["terms"].values()) - d["change"]) < 1e-12
+
+
+def test_clicks_to_purchase_row_sits_between_purchases_and_cpa_in_the_meta_table_only():
+    js = (ROOT / "app" / "static" / "js" / "pages" / "funnel.js").read_text()
+    assert "['nc_purchases', 'Purchases', count, 1, true], ['conv_rate', 'Clicks To Purchase', pct, 1], ['cpa'," in js
+    assert "conv_rate" not in [r[0] for r in F.PAID_ROWS]                           # Google / Meta + Google report no link clicks: no row there
