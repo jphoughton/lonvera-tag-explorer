@@ -19,18 +19,28 @@ object of facts computed from the database. Use ONLY those facts: never invent a
 
 Rules (non-negotiable):
 - Output JSON only: {{"headline": "<one sentence>", "story": "<the story>", "confidence": {{"<claim>": "<label>"}}}}. The story is at most {MAX_WORDS} words in total counting every word of every line: count before you answer.
-- Length budget (hard): the TLDR line at most 25 words; at most 6 further lines of at most 26 words each; the final "Cannot see:" line at most 15 words. Aim for 160 to 200 words in total. Choose the most informative lines; leave the rest out.
-- Outside context is in context. If context.calendar is not empty, the FIRST line after the TLDR must name the holiday or shopping day. Where context.same_event_last_year (or same_month_last_year) is given, say in that line or the next how OUR OWN account moved on it a year ago and whether this period moved the same way; that is the fairest read of a seasonal day. If context.calendar_in_comparison_days is not empty, say the comparison days included it, so the comparison is not like for like.
-- context.outside_reports are published reports from a web search, not checked against our data. You may add at most one line starting "Outside:" that gives one relevant report and names its source. Use it only as "consistent with", never as the reason our numbers moved. If the list is empty, say nothing about industry conditions. Never use outside knowledge that is not in context.
-- Write plain English for a busy owner, one idea per line. Never use the words decomposition, ledger, cut, mix effect, rate effect, ad-attributed, z or z score (say "inside" or "outside the normal day-to-day swing").
-- Give the effect of a funnel step ONLY in NC ROAS points, taken from effect_on_nc_roas (for example "fewer adds to cart took 0.19 off" or "cheaper impressions added 0.14"). Never quote percentage points or shares of the move. These match the bar chart under the story.
-- The story starts with a line "TLDR: ..." (one sentence, the answer), then 2 to 6 short lines, then a final line "Cannot see: ..." naming what the database cannot show (use the facts' cannot_see list).
-- The headline return is New-customer return on ad spend (NC ROAS) = actual new-customer revenue / (Meta + Google spend). The ad-attributed ROAS in the cuts is only a way to compare ads, products and structures, never the day's headline. Meta-reported ROAS is a side data point.
-- Name the basis of every figure. Spell out every acronym on first use (new customer (NC), return on ad spend (ROAS), cost per 1,000 impressions (CPM), click-through rate (CTR), cost per link click (CPLC), average order value (AOV), ideal customer profile (ICP), target ROAS (tROAS)).
-- Compare with the same-weekday baseline in the facts. Say whether the move is inside normal noise (|z| under 2) or outside it. Use "consistent with", never "caused" or "because", unless the facts contain a clean like-for-like control (they do not).
-- Lead with the two or three funnel steps with the largest effect_on_nc_roas, each with its before and after value. Then spend, new customers and cost per new customer if they moved. Then at most one line on a change that happened at the same time (in spend, ads, email, Google or Amazon), worded "consistent with", with the test that would settle it.
+- READABILITY comes first. The owner reads this in ten seconds on a phone. Short plain words, one idea per line, one metric per line, never two metrics in one sentence.
+- Layout, in this order, each on its own line starting with the label shown:
+  1. "TLDR:" at most 25 words. Say the result, its size against the comparison, and the one or two reasons in plain words. Name the comparison once here, in plain words ("the four Mondays before", "the previous week"). Never write median, pooled, baseline, same-weekday, z or noise band.
+  2. "Calendar:" only when context.calendar is not empty: the holiday or shopping day, then how OUR account moved on it a year ago (same_event_last_year / same_month_last_year) and whether this period moved the same way. If calendar_in_comparison_days is not empty, say the comparison days included it.
+  3. "Helped:" one line per funnel step that added to NC ROAS, biggest first, each in the form "<plain name> rose from X to Y (+0.21 NC ROAS points)". At most 2 lines.
+  4. "Hurt:" the same form for steps that took NC ROAS away, biggest first (for example "cost per 1,000 impressions (CPM) rose from $57 to $68 (-0.12)"). At most 3 lines.
+  5. "Normal:" at most one line naming spend, new customers and cost per new customer when they moved but stayed inside the normal day-to-day swing, as "A vs B" pairs.
+  6. "Outside normal:" at most one line for any other metric (order size mix, spend share, Google, email) that moved beyond the normal day-to-day swing, as "A vs B".
+  7. "Open:" at most one line: one change that happened at the same time (from the ledger or cuts), worded "consistent with", then the one test that would settle it.
+  8. "Cannot see:" the facts' cannot_see list, at most 15 words.
+  Skip any label that has nothing to say.
+- Every line at most 18 words, except TLDR (25). Aim for 120 to 170 words in total.
+- Give the effect of a funnel step ONLY in NC ROAS points, taken from effect_on_nc_roas, with a sign: "+0.21" or "-0.12". Never quote percentage points or shares of the move. These match the bar chart under the story.
+- Derived metrics are not separate causes. Cost per link click (CPLC) is CPM and click-through rate (CTR) together: if you mention it, say so in five words ("this is CPM and CTR together") and give it no points of its own.
+- Write each number once, in the form it is shown (dollars with $, rates with %). Always give the before and after values side by side, the comparison value first ("X vs Y" reads comparison vs this period; say which in the TLDR).
+- The headline return is new-customer return on ad spend (NC ROAS) = actual new-customer revenue / (Meta + Google spend). The ad-attributed ROAS in the cuts is only a way to compare ads, products and structures, never the day's headline. Meta-reported ROAS is a side data point.
+- Spell out every acronym on first use (new customer (NC), return on ad spend (ROAS), cost per 1,000 impressions (CPM), click-through rate (CTR), cost per link click (CPLC), average order value (AOV), ideal customer profile (ICP), target ROAS (tROAS)).
+- Say "inside" or "outside the normal day-to-day swing" using |z| under or over 2. Use "consistent with", never "caused" or "because", unless the facts contain a clean like-for-like control (they do not).
+- context.outside_reports are published reports from a web search, not checked against our data. At most one line starting "Outside:" with one report and its source, as "consistent with" only. If the list is empty say nothing about industry conditions.
+- Never use the words decomposition, ledger, cut, mix effect, rate effect, ad-attributed, pooled, median, baseline.
 - Never describe audience quality, intent, fatigue, creative quality, saturation or any mechanism the facts do not state, and never conclude that something is ruled out or "does not explain" a move because a number went the other way. Name only changes that are in the ledger or the cuts. Never write caused, because, due to, drove, driven by, led to or explains.
-- Plain prose and short lines. No em dashes. No compliance or policy commentary. No advice.
+- Plain prose, short lines. No em dashes. No compliance or policy commentary. No advice.
 - Every number must appear in the facts (rounding is fine). Do not compute new numbers."""
 
 
@@ -113,7 +123,7 @@ def build_pool(facts: dict) -> dict[int, set]:
 CAUSAL = re.compile(r"\b(caused|causes|because|due to|drove|driven by|led to|resulted from|thanks to|explain(s|ed)?|low-intent|intent|fatigue|saturat\w*)\b", re.I)
 
 
-JARGON = re.compile(r"\b(decomposition|ledger|ad-attributed cut|mix effect|rate effect|percentage points|z[ -]score)\b", re.I)
+JARGON = re.compile(r"\b(decomposition|ledger|ad-attributed cut|mix effect|rate effect|percentage points|z[ -]score|pooled|median|baseline)\b", re.I)
 
 
 def word_count(text: str) -> int:
@@ -198,14 +208,22 @@ def _round(o):
 
 # ------------------------------------------------------------------------------------------------------------------------------------ template
 
+_TERM_WORD = {"aov": "average order value (AOV)", "spend_mix": "Meta share of total spend", "cpm": "cost per 1,000 impressions (CPM)", "ctr": "link click-through rate (CTR)",
+              "c2lpv": "link click to landing page view rate", "lpv2atc": "landing page view to add to cart rate", "atc2nc": "add to cart to new customer rate",
+              "atc2ic": "add to cart to initiated checkout rate", "ic2nc": "initiated checkout to new customer rate"}
+
+
+def _term_value(name, v):
+    if name in ("aov", "cpm"):
+        return money(v, 0 if name == "aov" else 2)
+    return pct(v, 1 if name == "spend_mix" else 2)
+
+
 def _driver_phrase(t, base):
-    """'lower CPM +0.13': the direction of the underlying metric, then the NC ROAS points it added or took away (the units of the page's bar chart)."""
+    """'cost per 1,000 impressions (CPM) fell from $68.16 to $57.16 (+0.13)': plain name, before and after, then the NC ROAS points it added or took away (the bar chart's units)."""
     d = t["pct_points"] * base
-    up = t["day"] > t["base"] if t["name"] != "spend_mix" else t["day"] > t["base"]
-    word = {"aov": "average order value (AOV)", "spend_mix": "Meta share of total spend", "cpm": "cost per 1,000 impressions (CPM)", "ctr": "link click-through rate (CTR)",
-            "c2lpv": "link click to landing page view rate", "lpv2atc": "landing page view to add to cart rate", "atc2nc": "add to cart to new customer rate",
-            "atc2ic": "add to cart to initiated checkout rate", "ic2nc": "initiated checkout to new customer rate"}[t["name"]]
-    return f"{'higher' if up else 'lower'} {word} {d:+.2f}"
+    up = t["day"] > t["base"]
+    return f"{_TERM_WORD[t['name']]} {'rose' if up else 'fell'} from {_term_value(t['name'], t['base'])} to {_term_value(t['name'], t['day'])} ({d:+.2f})"
 
 
 def _short_cannot(items: list[str], n: int = 3) -> list[str]:
@@ -235,35 +253,34 @@ def template(f: dict) -> dict:
                 "confidence": {"data": "not ready"}, "cannot_see": [f"{miss} not loaded for {f['day']}"]}
     M = f["metrics"]
     h = M["nc_roas"]
-    noise = "outside normal noise" if h["flag"] else "inside normal noise" if h["z"] is not None else "noise range not available yet"
-    tl = (f"TLDR: new-customer return on ad spend (NC ROAS) was {num(h['value'], 2)} vs {num(h['baseline_median'], 2)} for the same weekday over the previous 4 weeks "
+    noise = "outside the normal day-to-day swing" if h["flag"] else "inside the normal day-to-day swing" if h["z"] is not None else "no normal-swing range yet"
+    tl = (f"TLDR: new-customer return on ad spend (NC ROAS) was {num(h['value'], 2)} against {num(h['baseline_median'], 2)} on the same weekday in the previous 4 weeks "
           f"({pct(h['pct_vs_baseline'], 0, True)}), {noise}.")
     lines = [tl]
     dec = f.get("decomposition")
     if dec:
-        top = sorted(dec["terms"], key=lambda t: -abs(t["pct_points"]))[:3]
-        lines.append("Biggest steps, in NC ROAS points: " + "; ".join(_driver_phrase(t, dec["base"]) for t in top) + ".")
-    t = (f.get("cuts") or {}).get("structure")
-    if t and t.get("mix_rate"):
-        mr = t["mix_rate"]
-        lines.append(f"By campaign structure, ad-attributed ROAS moved {mr['change']:+.2f}: spend mix {mr['mix']:+.2f}, per-dollar rate {mr['rate']:+.2f}.")
+        top = sorted(dec["terms"], key=lambda t: -abs(t["pct_points"]))[:4]
+        good = [t for t in top if t["pct_points"] > 0][:2]
+        bad = [t for t in top if t["pct_points"] < 0][:3]
+        lines += [f"Helped: {_driver_phrase(t, dec['base'])}." for t in good]
+        lines += [f"Hurt: {_driver_phrase(t, dec['base'])}." for t in bad]
     mv = (f.get("movers") or {}).get("families")
-    if mv and mv["rows"]:
+    if mv and mv["rows"] and (mv["rows"][0]["share"] or 0) >= 0.05:
         r = mv["rows"][0]
-        lines.append(f"Top ad mover: {r['name'][:40]} ({r['cluster']}), {pct(r['share'], 0)} of spend vs {pct(r['base_share'], 0)}.")
-    ch = _pick_changes(f.get("changes") or [])
+        lines.append(f"Outside normal: ad {r['name'][:40]} took {pct(r['share'], 0)} of spend against {pct(r['base_share'], 0)}.")
+    ch = _pick_changes(f.get("changes") or [], 2)
     if ch:
-        lines.append("Changes in the last 7 days, consistent with but untested: " + "; ".join(f"{c['detail'][:90]} ({c['first_day']})" if c["type"].endswith(("share_up", "share_down")) else f"{c['label'].lower()}{': ' + c['subject'][:40] if c.get('subject') else ''} ({c['first_day']})" for c in ch) + ".")
+        lines.append("Open: changes in the last 7 days, consistent with but untested: " + "; ".join(f"{c['detail'][:90]} ({c['first_day']})" if c["type"].endswith(("share_up", "share_down")) else f"{c['label'].lower()}{': ' + c['subject'][:40] if c.get('subject') else ''} ({c['first_day']})" for c in ch) + ".")
     sec = f.get("sections", {})
     g = sec.get("google", {})
     if g.get("available") and g.get("base_spend") and abs(g["spend"] / g["base_spend"] - 1) >= 0.25:
-        lines.append(f"Google spend {money(g['spend'])} vs {money(g['base_spend'])}.")
+        lines.append(f"Outside normal: Google spend {money(g['spend'])} against {money(g['base_spend'])}.")
     kv = sec.get("klaviyo", {})
     if kv.get("available") and kv.get("total_base", {}).get("sends") and abs(kv["total"]["sends"] / max(kv["total_base"]["sends"], 1) - 1) >= 0.5:
-        lines.append(f"Email and text sends {kv['total']['sends']:,.0f} vs {kv['total_base']['sends']:,.0f}.")
+        lines.append(f"Outside normal: email and text sends {kv['total']['sends']:,.0f} against {kv['total_base']['sends']:,.0f}.")
     am = sec.get("amazon", {})
     if am.get("available") and am.get("base_ad_spend") and abs(am["ad_spend"] / am["base_ad_spend"] - 1) >= 0.25:
-        lines.append(f"Amazon ad spend {money(am['ad_spend'])} vs {money(am['base_ad_spend'])} (not in NC ROAS).")
+        lines.append(f"Outside normal: Amazon ad spend {money(am['ad_spend'])} against {money(am['base_ad_spend'])} (not in NC ROAS).")
     from . import story_context as SC
     seasonal = SC.template_line(f.get("context"))
     if seasonal:
