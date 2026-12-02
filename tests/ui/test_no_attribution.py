@@ -85,8 +85,9 @@ def test_numbers_match_the_api_and_the_total_row_adds_up(page):
     assert foot[1] == money(t["spend"]) and foot[3] == money(t["nc_revenue"]) and foot[6] == f"{t['nc_revenue'] / t['spend']:.2f}x"
     assert abs(t["spend"] - sum(r["spend"] for r in api_d["rows"])) < 0.01 and abs(t["nc_revenue"] - sum(r["nc_revenue"] for r in api_d["rows"])) < 0.01
     assert api_d["data_through"] == "2026-11-07"
+    expect(page.locator("#source")).to_contain_text("data through Nov 7")           # the caption is rewritten after the first paint (it briefly shows the page-wide freshness)
     src = page.locator("#source").inner_text()
-    assert "data through Nov 7" in src and "first Shopify orders" in src, src
+    assert "first Shopify orders" in src, src
     assert re.search(r"add up to \$[\d,]+ of \$[\d,]+ total new-customer revenue", page.locator("[data-testid=noattr-tie]").inner_text())
 
 
