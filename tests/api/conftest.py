@@ -35,7 +35,12 @@ def make_app(**overrides):
     cfg = {"DATABASE_URL": DB_URL, "APP_USERS": dict(USERS), "SECRET_KEY": "test-secret-key", "DEV_INSECURE_COOKIES": True,
            "LOGIN_MAX_FAILS": 5, "DB_POOL_MAX": 4, "RESPONSE_CACHE_MB": 0}          # (tests of the cache turn it on explicitly)
     cfg.update(overrides)
-    return create_app(cfg)
+    from app.projection import registry
+    fake, registry.PACKAGE = registry.PACKAGE, "app.projection"        # a projection test on this worker may have left a fake package in place: the app registers the real modules
+    try:
+        return create_app(cfg)
+    finally:
+        registry.PACKAGE = fake
 
 
 @pytest.fixture(scope="session")

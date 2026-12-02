@@ -244,6 +244,7 @@ a.pg-mcard:hover { text-decoration: none; box-shadow: var(--lv-shadow-2); border
   .pg-headline > * { flex: 0 0 auto; }
   .pg-headline .pg-kpi .v { font-size: var(--lv-fs-md); }
   main#view { padding: var(--lv-sp-4) var(--lv-sp-3) var(--lv-sp-7); }
+  main#view .pg-chip { white-space: normal; max-width: 100%; line-height: 1.3; padding-top: 2px; padding-bottom: 2px; }      /* a long status chip (Cohorts loaded through ...) wraps instead of widening the page */
   .pg-tldr { padding: var(--lv-sp-3) var(--lv-sp-4); }
   .pg-tldr-line { font-size: var(--lv-fs-md); }
   .pg-tldr-kpis { display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: var(--lv-sp-3); }

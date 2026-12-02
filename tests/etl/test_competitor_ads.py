@@ -130,7 +130,11 @@ def test_view_contract_columns_and_aggregation(conn):
                     "line_code", "cluster", "icp", "pain_point", "confidence", "is_new_angle", "new_angle_label", "as_of", "is_stale"]
     r = dict(zip(cols, cur.fetchall()[0]))
     assert r["week_start"] == WEEK and r["days_running"] == 159 and r["variant_count"] == 4 and r["first_ad_start_date"] == dt.date(2026, 6, 2)
-    assert r["hook"] == "Low T is robbing you." and r["confidence"] == "low" and r["is_new_angle"] is False and r["is_stale"] is False and r["as_of"] == TODAY
+    assert r["hook"] == "Low T is robbing you." and r["confidence"] == "low" and r["is_new_angle"] is False and r["as_of"] == TODAY
+    # is_stale compares with the database's current_date, which a test cannot pin: move the snapshot day relative to it instead of to a fixed date
+    for ago, stale in ((0, False), (8, False), (9, True)):
+        conn.execute("UPDATE competitor_ads SET seen_on = current_date - %s WHERE brand = 'Primal Viking'", (ago,))
+        assert conn.execute("SELECT bool_or(is_stale) FROM competitor_concepts WHERE brand = 'Primal Viking'").fetchone()[0] is stale
     assert r["mapped_product"] is None and r["line_code"] is None
 
 
