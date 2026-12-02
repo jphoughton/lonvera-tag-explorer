@@ -358,6 +358,10 @@
    "summary": "Nightly auto-tagging: give every current ad that has NO linemap tag a Communication Overview line (cluster / ICP / pain point / trigger)."
   },
   {
+   "module": "etl.backfill_meta_purchases",
+   "summary": "One-off backfill of meta_purchases (migration 291) on funnel_daily and funnel_product_daily from Graph insights (read-only GETs, the same pull as the nightly job)."
+  },
+  {
    "module": "etl.backfill_new_visitors",
    "summary": "One-off backfill of funnel_pixel_daily.new_visitors (migration 290) from Upstack's tracked.new_visitors by utm_source."
   },

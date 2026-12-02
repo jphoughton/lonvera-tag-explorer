@@ -7,7 +7,7 @@ from conftest import SHOTS
 
 pytestmark = pytest.mark.mock_only
 LABELS = ["Spend", "CPM", "Impressions", "CTRs", "Clicks", "Clicks To Page View", "Page Views", "Cost Per Page View", "ATC Rate", "ATC Total", "CP ATC",
-          "ATC / Purchase", "NC Sessions", "Purchases", "Clicks To Purchase", "NC Conv Rate", "CPA", "AOV", "NC-ROAS"]
+          "ATC / Purchase", "NC Sessions", "Purchases", "Clicks To Purchase", "NC Conv Rate", "Meta Conv Rate", "CPA", "AOV", "NC-ROAS"]
 
 
 def goto(page, url="/funnel"):
@@ -112,6 +112,7 @@ def test_product_switch_filters_the_funnel_and_keeps_the_target_month(page):
     expect(cell(page, "spend", "last3")).to_have_text("$132")                                          # 40% of $330
     assert page.locator("[data-testid=funnel-table] tr[data-key=new_visitors]").count() == 0           # the pixel has no product: no NC Sessions / NC Conv Rate on a product view
     assert page.locator("[data-testid=funnel-table] tr[data-key=nc_conv_rate]").count() == 0
+    expect(cell(page, "meta_conv_rate", "last3")).to_have_text("8.89%")                                # Meta purchases need no pixel: 40% of 12 / 40% of 135 clicks
     assert page.locator("[data-testid=funnel-byproduct]").count() == 0
     page.locator("[data-testid=funnel-product] [data-product=all]").click()
     expect(page.locator("[data-testid=funnel-byproduct]")).to_be_visible()
@@ -157,7 +158,10 @@ def test_nc_sessions_and_nc_conv_rate_rows_are_ratios_of_period_sums_with_a_tool
     expect(cell(page, "new_visitors", "m02")).to_have_text("8,400")                                    # 28 days x 300 (February)
     expect(page.locator("[data-testid=funnel-table] tr[data-key=new_visitors] th")).to_have_attribute("title", "First-time visitors (Upstack), the closest measure of new-customer sessions")
     labels = [x.inner_text() for x in page.locator("[data-testid=funnel-table] tbody:first-of-type th").all()]
-    assert "Meta Conv Rate" not in labels                                                              # Meta purchases are not in the funnel data yet
+    expect(cell(page, "meta_conv_rate", "last3")).to_have_text("8.89%")                                # (3 + 1) x 3 purchases / 135 clicks
+    expect(page.locator("[data-testid=funnel-table] tr[data-key=meta_conv_rate] th")).to_have_attribute("title", "Meta-reported purchases per link click (Meta attribution, includes returning customers)")
+    assert labels.index("Meta Conv Rate") == labels.index("NC Conv Rate") + 1 and labels[labels.index("Meta Conv Rate") + 1] == "CPA"
     page.locator("[data-testid=funnel-account] [data-account=main]").click()
     page.wait_for_function("() => location.search.includes('account=main')")
     assert page.locator("[data-testid=funnel-table] tr[data-key=new_visitors]").count() == 0           # the pixel has no ad account
+    expect(cell(page, "meta_conv_rate", "last3")).to_have_text("7.50%")                                # Main account only: 9 purchases / 120 clicks

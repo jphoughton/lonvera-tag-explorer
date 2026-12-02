@@ -6228,6 +6228,7 @@ FROM public.meta_pages g LEFT JOIN public.meta_ad_pages p ON p.page_id = g.page_
 - **Caveat:** 'mixed' holds campaigns whose name names no single product (multi-product testing and scaling campaigns); the feed reports by campaign, so they cannot be split by product.
 - **Caveat:** Product is by CURRENT campaign name, not by ad or tracker tag, so it can differ from meta_ad_daily.product_slug.
 - **Caveat:** Same bases as funnel_daily (Meta funnel, ad platform feed new-customer purchases); not the any-click basis.
+- **Caveat:** meta_purchases is Meta's own count, returning customers included, summed from campaign rows.
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
@@ -6242,6 +6243,7 @@ FROM public.meta_pages g LEFT JOIN public.meta_ad_pages p ON p.page_id = g.page_
 | `nc_purchases` | numeric(18,2) | yes | Ad platform feed new-customer purchases; NULL = day not covered. |
 | `nc_revenue` | numeric(18,2) | yes | Their purchase value, dollars; NULL = not covered. |
 | `loaded_at` | timestamptz | no | When the row was last written. |
+| `meta_purchases` | numeric(18,0) | yes | Meta-reported purchases (omni_purchase, else purchase, else pixel purchase; Meta's attribution, returning customers included), from the campaign rows. NULL = not loaded (rows before migration 291 until python -m etl.backfill_meta_purchases). |
 
 ### public.funnel_daily
 
@@ -6256,6 +6258,7 @@ FROM public.meta_pages g LEFT JOIN public.meta_ad_pages p ON p.page_id = g.page_
 - **Caveat:** nc_purchases / nc_revenue are the ad platform feed basis, NOT the any-click 30-day upstack_new_customers of meta_ad_daily: the two differ a lot in older months and must not be mixed.
 - **Caveat:** add_to_carts is Meta-reported and includes returning customers, so nc_purchases / add_to_carts and spend / nc_purchases cross two bases.
 - **Caveat:** Meta days are each ad account's own calendar day (Main = Los Angeles, BackUp = New York); feed days are Pacific. NULL is not zero.
+- **Caveat:** meta_purchases is Meta's own count (returning customers included), NOT new-customer purchases: never divide nc_purchases by it or add the two. Meta Conv Rate = meta_purchases / link_clicks.
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
@@ -6269,6 +6272,7 @@ FROM public.meta_pages g LEFT JOIN public.meta_ad_pages p ON p.page_id = g.page_
 | `nc_purchases` | numeric(18,2) | yes | Upstack ad platform feed new-customer purchases; NULL = the feed did not cover the day. |
 | `nc_revenue` | numeric(18,2) | yes | Their purchase value, dollars; NULL = not covered. |
 | `loaded_at` | timestamptz | no | When the row was last written. |
+| `meta_purchases` | numeric(18,0) | yes | Meta-reported purchases (omni_purchase, else purchase, else pixel purchase; Meta's attribution, returning customers included). NULL = not loaded (rows before migration 291 until python -m etl.backfill_meta_purchases). |
 
 ### public.meta_ad_pages
 

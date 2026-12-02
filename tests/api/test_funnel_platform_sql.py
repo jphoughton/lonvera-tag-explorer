@@ -110,3 +110,22 @@ def test_meta_payload_reads_meta_ads_new_visitors_and_hides_the_rows_off_the_all
     conn.commit()
     by = {c["key"]: c["m"] for c in F.payload(conn, "all", today=D(2019, 3, 3), grain="day")["columns"]}
     assert by["mtd"]["new_visitors"] is None and by["mtd"]["nc_conv_rate"] is None and by["mtd"]["conv_rate"] is not None
+
+
+def test_meta_purchases_sum_over_accounts_and_a_missing_account_blanks_only_that_day(conn, monkeypatch):
+    monkeypatch.setattr(F, "FIRST_DAY", A)
+    seed(conn)
+    conn.execute("UPDATE funnel_daily SET meta_purchases = 30 WHERE account = 'Lonvera Main'")
+    conn.execute("UPDATE funnel_daily SET meta_purchases = 10 WHERE account = 'Lonvera BackUp'")
+    conn.commit()
+    by = {c["key"]: c["m"] for c in F.payload(conn, "all", today=D(2019, 3, 3), grain="day")["columns"]}
+    assert by["d2019-03-01"]["meta_purchases"] == 40.0 and by["d2019-03-01"]["meta_conv_rate"] == 40 / 4000       # 2 rows x 2000 clicks
+    main = {c["key"]: c["m"] for c in F.payload(conn, "main", today=D(2019, 3, 3), grain="day")["columns"]}
+    assert main["d2019-03-01"]["meta_conv_rate"] == 30 / 2000 and F.payload(conn, "main", today=D(2019, 3, 3), grain="day")["hide_rows"] == ["new_visitors", "nc_conv_rate"]
+    conn.execute("UPDATE funnel_daily SET meta_purchases = NULL WHERE account = 'Lonvera BackUp' AND day = %s", (D(2019, 3, 2),))
+    conn.commit()
+    by = {c["key"]: c["m"] for c in F.payload(conn, "all", today=D(2019, 3, 3), grain="day")["columns"]}
+    assert by["d2019-03-01"]["meta_conv_rate"] is not None and by["d2019-03-02"]["meta_conv_rate"] is None and by["mtd"]["meta_conv_rate"] is None
+    assert by["mtd"]["conv_rate"] is not None                                                                          # the other rows keep their numbers
+    main = {c["key"]: c["m"] for c in F.payload(conn, "main", today=D(2019, 3, 3), grain="day")["columns"]}
+    assert main["mtd"]["meta_conv_rate"] == 60 / 4000                                                                  # Main alone is fully loaded
