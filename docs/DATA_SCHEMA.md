@@ -6192,16 +6192,17 @@ FROM public.meta_pages g LEFT JOIN public.meta_ad_pages p ON p.page_id = g.page_
 
 *table*
 
-**Purpose.** Upstack pixel funnel steps by ad source (Meta Ads, Google Ads): sessions, page views, adds to cart and checkouts started per day. Feeds the Google and Meta + Google views of the Story funnel.
+**Purpose.** Upstack pixel funnel steps by ad source (Meta Ads, Google Ads): sessions, page views, adds to cart, checkouts started and new (first-time) visitors per day. Feeds the NC Sessions row of all three Story funnel views and the Google and Meta + Google views.
 
 - **Grain:** primary key `(day, source)`; one row per (day, source)
-- **Source:** etl.funnel_daily: Upstack /api/query, measures tracked.sessions, tracked.page_views, tracked.add_to_carts, tracked.initiate_checkouts, dimension utm_source
+- **Source:** etl.funnel_daily: Upstack /api/query, measures tracked.sessions, tracked.page_views, tracked.add_to_carts, tracked.initiate_checkouts, tracked.new_visitors, dimension utm_source; new_visitors back-filled once by python -m etl.backfill_new_visitors
 - **Refresh:** nightly in the etl service (non-fatal step), trailing 35 days replaced; gaps since 2026-01-01 are refilled (python -m etl.funnel_daily --pixel-only backfills)
 - **Coverage:** 2026-01-01 through yesterday (Pacific)
 - **Caveat:** This is Upstack's own site pixel, one definition for both platforms, NOT Meta's reported landing page views or adds to cart (funnel_daily): never mix the two in one ratio.
 - **Caveat:** The pixel records no reliable purchase event here (purchases come from orders), so purchases are not stored.
 - **Caveat:** Google reports no landing page views or adds to cart of its own in this database; these pixel steps are the only add-to-cart figure for Google.
 - **Caveat:** A quiet day of a source is stored as zero only when the source has other days in the window; a source with no rows at all fails the job.
+- **Caveat:** new_visitors is NULL (not loaded, never 0) before Upstack's history starts on 2025-05-08 and on rows written before migration 290 until the backfill has run.
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
@@ -6212,6 +6213,7 @@ FROM public.meta_pages g LEFT JOIN public.meta_ad_pages p ON p.page_id = g.page_
 | `add_to_carts` | numeric(18,0) | no | Upstack pixel add-to-cart events. |
 | `initiate_checkouts` | numeric(18,0) | no | Upstack pixel checkouts started. |
 | `loaded_at` | timestamptz | no | When the row was last written. |
+| `new_visitors` | numeric(18,0) | yes | Upstack first-time visitors from this source that day (tracked.new_visitors): the closest measure of new-customer sessions. NULL = not loaded (never 0 for a day Upstack has no history for, before 2025-05-08). |
 
 ### public.funnel_product_daily
 

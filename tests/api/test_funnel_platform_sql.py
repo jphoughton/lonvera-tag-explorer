@@ -44,13 +44,13 @@ def test_google_basis_uses_google_spend_pixel_steps_and_google_attributed_custom
     seed(conn)
     frame, loaded = F.paid_frame(conn, "google", A, B)
     assert sorted(frame) == [A, D(2019, 3, 2)] and loaded is not None
-    assert frame[A] == {"sessions": 200.0, "add_to_carts": 30.0, "spend": 50.0, "impressions": 4000.0, "nc_customers": 5.0, "nc_revenue": 400.0}
+    assert frame[A] == {"sessions": 200.0, "add_to_carts": 30.0, "spend": 50.0, "impressions": 4000.0, "nc_customers": 5.0, "nc_revenue": 400.0, "new_visitors": None}
 
 
 def test_both_basis_adds_spend_and_pixel_sources_but_takes_actual_new_customers_once(conn):
     seed(conn)
     frame, _ = F.paid_frame(conn, "both", A, B)
-    assert frame[A] == {"sessions": 3200.0, "add_to_carts": 430.0, "spend": 1050.0, "impressions": 204000.0, "nc_customers": 25.0, "nc_revenue": 2000.0}
+    assert frame[A] == {"sessions": 3200.0, "add_to_carts": 430.0, "spend": 1050.0, "impressions": 204000.0, "nc_customers": 25.0, "nc_revenue": 2000.0, "new_visitors": None}
     m = F.column(frame, "x", "history", "X", A, D(2019, 3, 2), F.PAID)["m"]
     assert abs(m["nc_roas"] - 4000 / 2100) < 1e-12                           # Total NC ROAS: actual new-customer revenue / (Meta + Google spend)
 
@@ -76,3 +76,37 @@ def test_api_rejects_an_unknown_platform_and_serves_the_platform_views(client):
         assert [x["key"] for x in j["driver_rows"]] == [k for k, _, _ in F.PAID_DRIVERS]
         if j["loaded"]:
             assert all("link_clicks" not in c["m"] for c in j["columns"])
+
+
+def test_new_visitors_come_from_the_pixel_per_source_and_a_null_source_blanks_the_day(conn):
+    seed(conn)
+    conn.execute("UPDATE funnel_pixel_daily SET new_visitors = 1000 WHERE source = 'Meta Ads'")
+    conn.execute("UPDATE funnel_pixel_daily SET new_visitors = 70 WHERE source = 'Google Ads'")
+    conn.commit()
+    assert F.paid_frame(conn, "google", A, B)[0][A]["new_visitors"] == 70.0                      # Google view: Google Ads only
+    assert F.paid_frame(conn, "both", A, B)[0][A]["new_visitors"] == 1070.0                      # Meta + Google: the sum of both
+    conn.execute("UPDATE funnel_pixel_daily SET new_visitors = NULL WHERE source = 'Google Ads' AND day = %s", (D(2019, 3, 2),))
+    conn.commit()
+    frame, _ = F.paid_frame(conn, "both", A, B)
+    assert frame[D(2019, 3, 2)]["new_visitors"] is None and frame[D(2019, 3, 2)]["spend"] == 1050.0     # the day stays, only the new row is blank
+    m = F.column(frame, "x", "history", "X", A, D(2019, 3, 2), F.PAID)["m"]
+    assert m["new_visitors"] is None and m["spend"] == 2100.0
+
+
+def test_meta_payload_reads_meta_ads_new_visitors_and_hides_the_rows_off_the_all_accounts_view(conn, monkeypatch):
+    monkeypatch.setattr(F, "FIRST_DAY", A)                                                       # the rows live in 2019
+    seed(conn)
+    conn.execute("UPDATE funnel_pixel_daily SET new_visitors = 500 WHERE source = 'Meta Ads'")
+    conn.execute("UPDATE funnel_pixel_daily SET new_visitors = 9 WHERE source = 'Google Ads'")
+    conn.commit()
+    j = F.payload(conn, "all", today=D(2019, 3, 3), grain="day")
+    by = {c["key"]: c["m"] for c in j["columns"]}
+    assert j["hide_rows"] == [] and by["d2019-03-01"]["new_visitors"] == 500.0                    # Meta Ads only, never Google's 9
+    assert by["d2019-03-01"]["nc_conv_rate"] == 8 / 500                                           # 2 account rows x 4 purchases
+    assert by["mtd"]["new_visitors"] == 1000.0 and by["mtd"]["nc_conv_rate"] == 16 / 1000
+    assert F.payload(conn, "main", today=D(2019, 3, 3), grain="day")["hide_rows"] == ["new_visitors", "nc_conv_rate"]
+    assert F.payload(conn, "all", today=D(2019, 3, 3), grain="day", product="boneflex")["hide_rows"] == ["new_visitors", "nc_conv_rate"]
+    conn.execute("UPDATE funnel_pixel_daily SET new_visitors = NULL WHERE source = 'Meta Ads' AND day = %s", (D(2019, 3, 2),))
+    conn.commit()
+    by = {c["key"]: c["m"] for c in F.payload(conn, "all", today=D(2019, 3, 3), grain="day")["columns"]}
+    assert by["mtd"]["new_visitors"] is None and by["mtd"]["nc_conv_rate"] is None and by["mtd"]["conv_rate"] is not None

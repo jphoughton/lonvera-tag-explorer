@@ -39,6 +39,13 @@ class FakeConn:
                         part["impressions"] += row["day"].month * 30
                     out.append({**part, "product": product})
             return _Res(out)
+        if "funnel_pixel_daily" in sql:                                          # Meta Ads first-time visitors: 400 a day, 300 in February (so NC Conv Rate moves)
+            out, d = [], dt.date(2025, 11, 1)
+            while d <= params["b"]:
+                if d >= params["a"]:
+                    out.append({"day": d, "source": "Meta Ads", "new_visitors": 300 if d.month == 2 else 400})
+                d += dt.timedelta(days=1)
+            return _Res(out)
         if "max(day)" in sql:
             return _Res([{"d": min(LAST, params[0]), "at": None}])
         out, d = [], dt.date(2025, 11, 1)
@@ -69,7 +76,7 @@ class PaidConn:
                 elif "FROM upstack_orders_daily" in sql:
                     out.append({"day": d, "nc_customers": 10, "nc_revenue": 700 + (30 if m == 2 else 0)})
                 elif "FROM funnel_pixel_daily" in sql:
-                    out += [{"day": d, "source": "Meta Ads", "sessions": 400, "add_to_carts": 40 + m % 3, "loaded_at": None}, {"day": d, "source": "Google Ads", "sessions": 30, "add_to_carts": 4, "loaded_at": None}]
+                    out += [{"day": d, "source": "Meta Ads", "sessions": 400, "add_to_carts": 40 + m % 3, "new_visitors": 250, "loaded_at": None}, {"day": d, "source": "Google Ads", "sessions": 30, "add_to_carts": 4, "new_visitors": 20, "loaded_at": None}]
             d += dt.timedelta(days=1)
         return _Res(out)
 

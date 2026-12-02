@@ -7,7 +7,7 @@ from conftest import SHOTS
 
 pytestmark = pytest.mark.mock_only
 LABELS = ["Spend", "CPM", "Impressions", "CTRs", "Clicks", "Clicks To Page View", "Page Views", "Cost Per Page View", "ATC Rate", "ATC Total", "CP ATC",
-          "ATC / Purchase", "Purchases", "Clicks To Purchase", "CPA", "AOV", "NC-ROAS"]
+          "ATC / Purchase", "NC Sessions", "Purchases", "Clicks To Purchase", "NC Conv Rate", "CPA", "AOV", "NC-ROAS"]
 
 
 def goto(page, url="/funnel"):
@@ -110,6 +110,8 @@ def test_product_switch_filters_the_funnel_and_keeps_the_target_month(page):
     assert "(best month, all products)" in page.locator("[data-testid=funnel-target] option:checked").inner_text()
     expect(page.locator("[data-testid=funnel-table] tr[data-driver=change] td[data-col=m02]")).to_have_text("Target")
     expect(cell(page, "spend", "last3")).to_have_text("$132")                                          # 40% of $330
+    assert page.locator("[data-testid=funnel-table] tr[data-key=new_visitors]").count() == 0           # the pixel has no product: no NC Sessions / NC Conv Rate on a product view
+    assert page.locator("[data-testid=funnel-table] tr[data-key=nc_conv_rate]").count() == 0
     assert page.locator("[data-testid=funnel-byproduct]").count() == 0
     page.locator("[data-testid=funnel-product] [data-product=all]").click()
     expect(page.locator("[data-testid=funnel-byproduct]")).to_be_visible()
@@ -126,6 +128,8 @@ def test_platform_switch_shows_google_and_meta_plus_google_on_the_upstack_basis(
     assert "no link clicks, landing page views or adds to cart" in page.locator("[data-testid=funnel-basis]").inner_text()           # the missing steps are said on the card
     labels = [x.inner_text() for x in page.locator("[data-testid=funnel-table] tbody:first-of-type th").all()]
     assert "Clicks" not in labels and "Page Views" not in labels and labels[-1] == "NC-ROAS" and "Sessions" in labels
+    assert labels.index("NC Sessions") == labels.index("New Customers") - 1 and "NC Conv Rate" not in labels and "Meta Conv Rate" not in labels   # no new-customer purchases feed for Google
+    expect(cell(page, "new_visitors", "last3")).to_have_text("60")                                    # Google: 3 x 20 first-time visitors
     cell(page, "nc_roas", "m05").click()
     steps = [x.get_attribute("data-step") for x in page.locator("[data-testid=funnel-waterfall] .wf-col").all()]
     assert steps == ["from", "cpm", "visit_rate", "atc_rate", "atc_to_customer", "aov", "to"]
@@ -138,7 +142,22 @@ def test_platform_switch_shows_google_and_meta_plus_google_on_the_upstack_basis(
     expect(page.locator("[data-testid=funnel-table] tr.funnel-group th")).to_have_text("Impact on Total NC ROAS")
     expect(cell(page, "spend", "last3")).to_have_text("$390")                                         # (Google 20 + Meta 110) x 3
     expect(cell(page, "nc_customers", "last3")).to_have_text("30")                                    # actual new customers, once
+    expect(cell(page, "new_visitors", "last3")).to_have_text("810")                                   # (Meta 250 + Google 20) x 3: the sum of both sources
+    assert "NC Conv Rate" not in [x.inner_text() for x in page.locator("[data-testid=funnel-table] tbody:first-of-type th").all()]
     page.screenshot(path=str(SHOTS / "funnel_platform_both.png"), full_page=True)
     page.locator("[data-testid=funnel-platform] [data-platform=meta]").click()
     page.wait_for_function("() => !location.search.includes('platform=')")
     expect(page.locator("[data-testid=funnel-section] h2")).to_have_text("Meta funnel")
+
+
+def test_nc_sessions_and_nc_conv_rate_rows_are_ratios_of_period_sums_with_a_tooltip(page):
+    goto(page)
+    expect(cell(page, "new_visitors", "last3")).to_have_text("1,200")                                  # 3 days x 400
+    expect(cell(page, "nc_conv_rate", "last3")).to_have_text("0.50%")                                  # 6 purchases / 1,200
+    expect(cell(page, "new_visitors", "m02")).to_have_text("8,400")                                    # 28 days x 300 (February)
+    expect(page.locator("[data-testid=funnel-table] tr[data-key=new_visitors] th")).to_have_attribute("title", "First-time visitors (Upstack), the closest measure of new-customer sessions")
+    labels = [x.inner_text() for x in page.locator("[data-testid=funnel-table] tbody:first-of-type th").all()]
+    assert "Meta Conv Rate" not in labels                                                              # Meta purchases are not in the funnel data yet
+    page.locator("[data-testid=funnel-account] [data-account=main]").click()
+    page.wait_for_function("() => location.search.includes('account=main')")
+    assert page.locator("[data-testid=funnel-table] tr[data-key=new_visitors]").count() == 0           # the pixel has no ad account
