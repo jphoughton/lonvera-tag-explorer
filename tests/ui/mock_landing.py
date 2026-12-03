@@ -86,7 +86,8 @@ class MemSource:
         return 123.0
 
 
-ROUTES = {"entries": [{"product": "Beef Liver", "kind": "ad_link", "entry": SP, "via": None, "notes": [], "destinations": [
+ROUTES = {"entries": [{"product": "Vita Bull", "kind": "ad_link", "entry": "https://shop.lonvera.com/vb/sp", "via": None, "notes": [], "destinations": [
+    {"checkout": "CheckoutChamp", "url": "https://shop.lonvera.com/vb/sp", "share": 70, "tag": None}, {"checkout": "Shopify", "url": "https://lonvera.com/pages/try-vita-bull-s", "share": 30, "tag": "a"}]}, {"product": "Beef Liver", "kind": "ad_link", "entry": SP, "via": None, "notes": [], "destinations": [
     {"checkout": "CheckoutChamp", "url": SP, "share": 50, "tag": None}, {"checkout": "Shopify", "url": TRY, "share": 50, "tag": "a"}]}]}
 VISITORS = {"timezone": "America/Los_Angeles", "rows": [{"date": d, "path": "/bl/sp", "variant": v, "source": s, "n": n}
                                                         for d in ("2026-12-03", "2026-12-04") for v, s, n in (("k", "ccnew", 100), ("s", "ccnew", 100), ("a", "new", 100))]}
