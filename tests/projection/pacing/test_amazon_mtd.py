@@ -342,7 +342,7 @@ def _stub(tmp_path, script):
 
 def test_run_feeds_snapshots_right_after_the_load_and_before_verify(tmp_path):
     p, calls = _stub(tmp_path, "run_feeds.sh")()
-    assert p.returncode == 0 and calls == ["-m etl.migrate", "-m etl.feeds run", "-m etl.amazon_mtd", "-m etl.shopify_orders", "-m etl.feeds verify"]
+    assert p.returncode == 0 and calls == ["-m etl.migrate", "-m etl.feeds run", "-m etl.amazon_mtd", "-m etl.shopify_orders", "-m etl.landing_orders", "-m etl.feeds verify"]
 
 
 def test_run_feeds_exit_codes_keep_their_order_and_a_snapshot_failure_alone_is_visible(tmp_path):
@@ -360,7 +360,7 @@ def test_run_feeds_exit_codes_keep_their_order_and_a_snapshot_failure_alone_is_v
 def test_run_etl_snapshots_after_projection_daily_as_a_safety_net(tmp_path):
     call = _stub(tmp_path, "run_etl.sh")
     p, calls = call()
-    assert p.returncode == 0 and calls[-16:] == ["-m etl.projection_daily", "-m etl.amazon_mtd", "-m etl.inventory_snapshots", "-m etl.competitor_ads --if-sunday", "-m etl.creative_priorities --if-sunday", "-m etl.assignment_tags", "-m etl.production_status", "-m etl.klaviyo --days 14", "-m etl.meta_changes --days 3", "-m etl.meta_pages", "-m etl.daily_story", "-m etl.ticket_tags", "-m etl.auto_tag", "-m etl.competitor_chatter --if-sunday", "-m etl.competitor_landing_pages --if-sunday", "-m etl.competitor_landing_pages --if-sunday --own"]
+    assert p.returncode == 0 and calls[-18:] == ["-m etl.projection_daily", "-m etl.amazon_mtd", "-m etl.inventory_snapshots", "-m etl.landing_pages --no-pages", "-m etl.page_visits", "-m etl.competitor_ads --if-sunday", "-m etl.creative_priorities --if-sunday", "-m etl.assignment_tags", "-m etl.production_status", "-m etl.klaviyo --days 14", "-m etl.meta_changes --days 3", "-m etl.meta_pages", "-m etl.daily_story", "-m etl.ticket_tags", "-m etl.auto_tag", "-m etl.competitor_chatter --if-sunday", "-m etl.competitor_landing_pages --if-sunday", "-m etl.competitor_landing_pages --if-sunday --own"]
     p, calls = call(AMZ_RC=4)
     assert p.returncode == 4 and "etl.amazon_mtd failed (exit 4)" in p.stderr
     p, _ = call(AMZ_RC=4, PROJ_RC=1)

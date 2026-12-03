@@ -4345,6 +4345,26 @@ rel("public.landing_page_top_ads", group="meta", kind="view",
     cols={"landing_page_id": "landing_pages.id.", "url": "Normalised page address.", "window_days": "7 or 30.", "ad_id": "Meta ad id.", "ad_name": "Ad name from meta_ads; NULL when the ad is not there.",
           "campaign_id": "Campaign id from meta_ads; NULL when the ad is not there.", "spend": "Spend in the window, dollars (Meta).", "purchases": "Meta-reported purchases in the window.",
           "revenue": "Meta-reported purchase revenue in the window, dollars.", "roas": "revenue divided by spend, 3 decimals.", "rank_by_spend": "1 = biggest spender for this page and window."})
+rel("public.page_visits_daily", group="upstack", kind="table",
+    purpose="Visits and add-to-cart visits per website page per day, for the Landing pages view (new customer conversion rate by page).",
+    grain="one row per (Pacific day, page path)", source="etl/page_visits.py: Upstack /api/query, distinct sessions by path for the page_view and add_to_cart events",
+    refresh="nightly on the etl service, trailing 14 days replaced; python -m etl.page_visits --days 120 backfills", coverage="from the first backfill (up to 120 days back)",
+    caveats=["Both lonvera.com and shop.lonvera.com report paths without a website name. A session that viewed two pages counts once on each, so do not add pages together to count sessions.",
+             "Checkout, order, account and cart addresses are not stored."],
+    cols={"day": "Pacific day.", "path": "Page path, lower case, without query string.", "visits": "Distinct sessions that viewed the page.",
+          "atc_visits": "Distinct sessions that added to cart on the page.", "loaded_at": "When the row was written."})
+
+rel("public.landing_new_orders", group="orders", kind="table",
+    purpose="One row per new customer's first Shopify order with what ties it to a landing page, for the Landing pages view. No customer data.",
+    grain="one row per order (order_id is the primary key); only a customer's first order ever", source="etl/landing_orders.py: ExpandFi warehouse, merchant 1452, table shopify_orders (read-only)",
+    refresh="nightly on the feeds service, trailing 14 Pacific days replaced; python -m etl.landing_orders --days 120 backfills", coverage="from the first backfill (up to 120 days back)",
+    caveats=["Online store orders and Checkout Champ orders only; cancelled, test, zero-value, sample, replacement and rebill orders are left out, and returning customers are not here.",
+             "Checkout Champ orders carry no landing page: landing_path is empty for them and utm_content / utm_term name the ad."],
+    cols={"order_id": "Shopify order id.", "processed_at": "When the order was placed (timestamptz).", "order_date": "Pacific day of processed_at.", "checkout": "Shopify (online store) or CheckoutChamp.",
+          "product": "Product of the largest line (VitaBull, BeefLiver, Boneflex, VitaBelle); NULL when no line is one of them.", "total_price": "Order total, dollars: tax and shipping in, before refunds.",
+          "landing_path": "Path of the first page of the visit (online store orders); NULL when not recorded.", "redirect_tag": "The lvr tag the shop.lonvera.com redirect put on the landing address; NULL when none.",
+          "utm_content": "utm_content note attribute, kept only for Meta sources or numeric ad ids; else NULL.", "utm_term": "utm_term note attribute, same rule.", "loaded_at": "When the row was written."})
+
 rel("public.brain_keys", group="ops", kind="table",
     purpose="Agent keys for the hosted brain endpoint (/mcp). With sign-in on: one row per user who made a key on the Connect an agent page (a reset replaces it). With the app open (AUTH_DISABLED): one row per key anyone made, with no user. A brain key opens /mcp and nothing else.",
     grain="one row per key (id is the primary key; key_hash is unique; username is unique and NULL for open-app keys)", source="the Connect an agent page (POST /api/brain/key in app/brain_mcp.py); last_used_at is touched by /mcp",

@@ -1,6 +1,6 @@
 # Landing pages: copy store and top ads per page
 
-What it is: every page a Meta ad sends people to, the copy on that page (kept as versions), and which ads drive each page. Migration `207_landing_pages.sql`, job `python -m etl.landing_pages` (`etl/landing_pages.py`), read-only API `GET /api/landing-pages` and `GET /api/landing-pages/<id>` (`app/landing_pages.py`). No page in the UI yet.
+What it is: every page a Meta ad sends people to, the copy on that page (kept as versions), and which ads drive each page. Migration `207_landing_pages.sql`, job `python -m etl.landing_pages` (`etl/landing_pages.py`), read-only API `GET /api/landing-pages` and `GET /api/landing-pages/<id>` (`app/landing_pages.py`). The copy store has no page in the UI; the performance view `/landing-pages` is described at the end of this file.
 
 ## Tables
 
@@ -38,7 +38,7 @@ python -m etl.landing_pages --refresh-ads            # look at every ad again (c
 
 Needs `DATABASE_URL`, and a Meta token (`META_ACCESS_TOKEN`) for the ad step. Runs are logged in `etl_runs` (job `landing_pages`).
 
-**Follow-up, not done:** the job is NOT in `scripts/deploy/run_etl.sh`. When added it should be non-fatal like `etl.competitor_ads` (`python -m etl.landing_pages || echo ... non-fatal`), after `run_daily` so new ads exist. First production run: expect about 1,400 preview reads (about 80 minutes) for ads on our own Page's posts, so run it once by hand with a high `--max-previews` or let the nightly run work through them at 150 a night. Whether Chromium is installed on the `etl` service decides whether browser rendering is available there (not needed for the pages seen so far).
+**Nightly:** `scripts/deploy/run_etl.sh` runs `python -m etl.landing_pages --no-pages` (maps ads to pages only, non-fatal). Reading the page copy is still not scheduled. Preview reads are capped at 150 a night (`--max-previews`), so a backlog of ads on our own Page's posts is worked through over several nights.
 
 ## Top ads per landing page (SQL)
 
@@ -64,3 +64,55 @@ API: `GET /api/landing-pages?window=7|30&top=5` (pages ordered by spend, each wi
 - An ad whose creative lists several links appears under each page with its full spend; do not add spend across pages.
 - Variants of one page by query string are separate rows only when the parameter changes which page loads; tracking parameters (`utm_*`, `fbclid`, `trybe`, and others listed in `TRACKING_PARAMS`) are dropped. Two addresses that redirect to one page (for example `lonvera.com/pages/lonvera-grassfed-beef-liver-landing-a`, which redirects to `try-beef-liver`) stay two rows, with `final_url` showing the redirect.
 - The window is the last N Pacific calendar days including today, which is a partial day.
+
+---
+
+# The Landing pages view (`/landing-pages`)
+
+New customers only: orders, revenue, average order value, conversion rate, cost per new customer (CPA) and return on ad spend (ROAS) count a customer's first order. Navigation: Performance, then Landing pages.
+
+| Section | API | Code |
+|---|---|---|
+| Routing map | `GET /api/landing-pages/routing` | `app/landing_test.py` |
+| Checkout test (Checkout Champ against Shopify, from 2026-12-02 17:36 Pacific) | `GET /api/landing-pages/test?product=&spend=` | `app/landing_test.py` |
+| Page table | `GET /api/landing-pages/performance?window=\|from&to&product=` | `app/landing_view.py` |
+| Conversion rate, previous period, trends | `GET /api/landing-pages/conversion?by=&grain=&row=&product=` | `app/landing_conversion.py` |
+
+## Sources
+
+| Figure | Source | Table / address | Job (service) |
+|---|---|---|---|
+| Visits, add-to-cart visits | Upstack pixel, distinct sessions by path | `page_visits_daily` | `etl.page_visits` (etl, nightly, trailing 14 days) |
+| New customers' orders, revenue, page, redirect tag, ad tags | ExpandFi warehouse `shopify_orders`, first order per customer | `landing_new_orders` | `etl.landing_orders` (feeds, nightly, trailing 14 days) |
+| Which page each ad links to | Meta ad creatives, posts, previews | `landing_page_ads`, `landing_pages` | `etl.landing_pages --no-pages` (etl, nightly) |
+| Meta spend, Upstack new-customer revenue and new customers | existing | `analytics.meta_ad_daily` | existing |
+| Redirect shares | `shop.lonvera.com/__routes` | read when the page is opened | none |
+| New visitors per split variant | `shop.lonvera.com/__visitors` (from 2026-12-02 only) | read when the page is opened | none |
+
+`REDIRECT_BASE_URL` (default `https://shop.lonvera.com`) moves both redirect reads. Both are cached for a minute; when one does not answer the page says so and shows no numbers in its place.
+
+## How things are attributed
+
+* **Spend** goes to the page an ad links to. Ads with no known link, or linking to more than one page, are their own rows. Nothing is spread across pages. The only allocation is in the checkout test, where spend is split by the randomised redirect share and labelled as a projection.
+* **Online store orders** go to the first page of the visit (Shopify's landing address). Orders that started elsewhere or have no address are their own rows.
+* **Checkout Champ orders** carry no page. The page table places them by the destination of the ad named in `utm_content` / `utm_term`; the conversion section leaves them unplaced.
+* **Visits** have no checkout, so there is no conversion rate by checkout. A lonvera.com page that also sold through Checkout Champ ads in a period has a blank rate for that period.
+* **ROAS** is Upstack new-customer revenue divided by Meta spend, except in the checkout test, where it is Shopify first-order revenue per visitor divided by cost per visitor (labelled there).
+
+## Checkout test rules
+
+Whole Pacific days from 2026-12-03 up to the last day complete in both orders and spend. Visitors: `ccnew` k / s for the two sides, `new` a / b / c for pages under a page split. Orders: Checkout Champ side = every Checkout Champ first order of the product (other pages feed it too; the page shows how many); Shopify side = online store first orders whose landing path is a test page and carry its `lvr` tag. Verdict "Too early" until each side has 50 orders and 7 whole days; then a two-proportion z-test at 5%. Also shown: 95% confidence interval, Welch test on revenue per visitor, sample-ratio check, visitors needed for 80% power at a 15% relative difference.
+
+## Backfill (run once after deploy; safe to repeat)
+
+From a laptop in the linked repository, after the deploy has applied migration 292:
+
+```
+railway run -s etl sh -c 'DATABASE_URL="$DATABASE_PUBLIC_URL" .venv/bin/python -m etl.page_visits --days 120'
+railway run -s etl sh -c 'DATABASE_URL="$DATABASE_PUBLIC_URL" .venv/bin/python -m etl.landing_pages --no-pages'    # ad to page map
+DATABASE_PUBLIC_URL="$(railway run -s etl printenv DATABASE_PUBLIC_URL)" railway run -s feeds sh -c 'DATABASE_URL="$DATABASE_PUBLIC_URL" .venv/bin/python -m etl.landing_orders --days 120'
+```
+
+The orders pull needs the `feeds` service's ExpandFi login, and `feeds` has no public database address, hence the third form. If it is not run by hand, the first nightly `feeds` run pulls the 120 days itself.
+
+Until these have run the page shows blanks. `--dry-run` on each writes no data.
