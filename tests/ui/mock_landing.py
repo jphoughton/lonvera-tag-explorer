@@ -108,7 +108,12 @@ def register(app, deps):
                     for i in range((min(hi, LAST) - lo).days + 1) for p, _n in F.PRODUCTS]
             split = [{**r, "checkout": c, "spend": 500.0} for r in rows for c in ("shopify", "champ")]
             store = [{"day": r["day"], "sessions_all": 450, "sessions_landing": 400, "new_customers": 5, "nc_revenue": 400.0, "spend": 1000.0} for r in rows if r["product"] == "all"]
-            return jsonify({**F.payload(rows, lo, hi, hi, split, store), "window": w.info(meta)})
+            today = hi
+            if "from" not in request.args:                  # a window ending at the latest day also gets today so far
+                today = hi + dt.timedelta(days=1)
+                rows += [{**r, "day": today} for r in rows if r["day"] == hi]
+                split += [{**r, "day": today} for r in split if r["day"] == hi]
+            return jsonify({**F.payload(rows, lo, hi, today, split, store), "window": w.info(meta)})
         except q.ApiError as e:
             raise Bad(e.message)
 
