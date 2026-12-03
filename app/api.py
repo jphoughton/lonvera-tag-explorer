@@ -7,7 +7,7 @@ import re
 from flask import Blueprint, Response, current_app, g, jsonify, request, send_file
 from werkzeug.datastructures import MultiDict
 
-from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, funnel as fnl, queries as q, scale_views as sv, trends as trn
+from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, landing_view as lpv, landing_conversion as lpc, landing_test as lpt, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, funnel as fnl, queries as q, scale_views as sv, trends as trn
 
 bp = Blueprint("api", __name__)
 
@@ -529,6 +529,46 @@ def amazon_fees():
 def landing_pages():
     """Every landing page Meta ads send people to, with its current copy summary and its top ads by spend. window=7|30 (default 30), top=<1..25> (default 5). See docs/LANDING_PAGES.md."""
     return jsonify(lpg.list_pages(db.get_conn(), request.args))
+
+
+@bp.get("/api/landing-pages/performance")
+def landing_pages_performance():
+    """Landing pages view (/landing-pages): per page the share of visits (Upstack pixel), first-checkout orders and average order value (Shopify order records), Meta spend of the ads
+    linking to it and Upstack new-customer ROAS, for window / from / to and product=<slug>. Unmatched spend and orders are their own rows. See app/landing_view.py and docs/LANDING_PAGES.md."""
+    conn = db.get_conn()
+    meta = q.load_meta(conn)
+    w = q.parse_window({k: request.args[k] for k in ("window", "from", "to") if k in request.args and request.args[k] is not None}, meta)
+    return jsonify(lpv.build(lpv.DbSource(conn), w, meta, _arg("product")))
+
+
+@bp.get("/api/landing-pages/conversion")
+def landing_pages_conversion():
+    """Landing pages view, conversion section: new customers' orders against visits by=site|checkout|product|page|product_checkout|product_page, grain=day|week|month, with the previous
+    period and a trend (row=<key> picks the trend's row; product=<slug> filters). Blank where a rate cannot be computed. See app/landing_conversion.py and docs/LANDING_PAGES.md."""
+    return jsonify(lpc.build(lpv.DbSource(db.get_conn()), _arg("by") or "product", _arg("grain") or "week", _arg("row"), _arg("product")))
+
+
+@bp.get("/api/landing-pages/routing")
+def landing_pages_routing():
+    """Landing pages view, routing map: where each ad link sends new visitors, read from the redirect service (shop.lonvera.com/__routes). status is 'unavailable' when it does not answer."""
+    return jsonify(lpt.routing())
+
+
+@bp.get("/api/landing-pages/test")
+def landing_pages_test():
+    """Landing pages view, checkout test: per product Checkout Champ against the Shopify pages (visitors from the redirect service, spend, new customers' orders, projected CPA and ROAS,
+    significance). spend=<amount> with product=<slug> projects that amount instead of the product's actual spend. See app/landing_test.py and docs/LANDING_PAGES.md."""
+    override = {}
+    raw, product = _arg("spend"), _arg("product")
+    if raw is not None and product:
+        try:
+            amount = float(raw)
+        except ValueError:
+            raise q.ApiError(400, "spend must be a number") from None
+        if not 0 <= amount <= 10_000_000:
+            raise q.ApiError(400, "spend must be between 0 and 10000000")
+        override[product] = amount
+    return jsonify(lpt.readout(lpv.DbSource(db.get_conn()), dt.datetime.now(lpt.PT).date(), override))
 
 
 @bp.get("/api/landing-pages/<int:page_id>")

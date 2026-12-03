@@ -142,6 +142,22 @@
   {
    "service": "etl",
    "order": 8,
+   "module": "etl.landing_pages",
+   "args": "--no-pages",
+   "fatal": false,
+   "note": "failure is logged and does not fail the run"
+  },
+  {
+   "service": "etl",
+   "order": 9,
+   "module": "etl.page_visits",
+   "args": "",
+   "fatal": false,
+   "note": "failure is logged and does not fail the run"
+  },
+  {
+   "service": "etl",
+   "order": 10,
    "module": "etl.competitor_ads",
    "args": "--if-sunday",
    "fatal": false,
@@ -149,7 +165,7 @@
   },
   {
    "service": "etl",
-   "order": 9,
+   "order": 11,
    "module": "etl.creative_priorities",
    "args": "--if-sunday",
    "fatal": false,
@@ -157,7 +173,7 @@
   },
   {
    "service": "etl",
-   "order": 10,
+   "order": 12,
    "module": "etl.assignment_tags",
    "args": "",
    "fatal": false,
@@ -165,7 +181,7 @@
   },
   {
    "service": "etl",
-   "order": 11,
+   "order": 13,
    "module": "etl.production_status",
    "args": "",
    "fatal": false,
@@ -173,7 +189,7 @@
   },
   {
    "service": "etl",
-   "order": 12,
+   "order": 14,
    "module": "etl.klaviyo",
    "args": "--days",
    "fatal": false,
@@ -181,7 +197,7 @@
   },
   {
    "service": "etl",
-   "order": 13,
+   "order": 15,
    "module": "etl.meta_changes",
    "args": "--days",
    "fatal": false,
@@ -189,7 +205,7 @@
   },
   {
    "service": "etl",
-   "order": 14,
+   "order": 16,
    "module": "etl.meta_pages",
    "args": "",
    "fatal": false,
@@ -197,7 +213,7 @@
   },
   {
    "service": "etl",
-   "order": 15,
+   "order": 17,
    "module": "etl.daily_story",
    "args": "",
    "fatal": false,
@@ -205,7 +221,7 @@
   },
   {
    "service": "etl",
-   "order": 16,
+   "order": 18,
    "module": "etl.ticket_tags",
    "args": "",
    "fatal": false,
@@ -213,7 +229,7 @@
   },
   {
    "service": "etl",
-   "order": 17,
+   "order": 19,
    "module": "etl.auto_tag",
    "args": "",
    "fatal": false,
@@ -221,7 +237,7 @@
   },
   {
    "service": "etl",
-   "order": 18,
+   "order": 20,
    "module": "etl.competitor_chatter",
    "args": "--if-sunday",
    "fatal": false,
@@ -229,7 +245,7 @@
   },
   {
    "service": "etl",
-   "order": 19,
+   "order": 21,
    "module": "etl.competitor_landing_pages",
    "args": "--if-sunday",
    "fatal": false,
@@ -237,7 +253,7 @@
   },
   {
    "service": "etl",
-   "order": 20,
+   "order": 22,
    "module": "etl.competitor_landing_pages",
    "args": "--if-sunday --own",
    "fatal": false,
@@ -270,6 +286,14 @@
   {
    "service": "feeds",
    "order": 4,
+   "module": "etl.landing_orders",
+   "args": "",
+   "fatal": true,
+   "note": ""
+  },
+  {
+   "service": "feeds",
+   "order": 5,
    "module": "etl.feeds",
    "args": "verify",
    "fatal": true,
@@ -454,6 +478,10 @@
    "summary": "Klaviyo flow + campaign metrics -> klaviyo_daily (+ klaviyo_campaigns / klaviyo_flows / klaviyo_flow_messages). Read-only against Klaviyo (GET lists, POST metric-aggregates)."
   },
   {
+   "module": "etl.landing_orders",
+   "summary": "New customers' first orders with what ties each to a landing page: table landing_new_orders (migration 292), for the Landing pages view."
+  },
+  {
    "module": "etl.landing_pages",
    "summary": "Landing pages: which page each Meta ad sends people to, and the copy on every such page."
   },
@@ -524,6 +552,14 @@
   {
    "module": "etl.own_ad_tags",
    "summary": "Own ad tags: the SAME learning tags the competitor ads carry (hook type, offer type, device, call to action, hook text, why it works, what was seen / said) on EVERY Lonvera ad family,"
+  },
+  {
+   "module": "etl.page_paths",
+   "summary": "One definition of \"which page is this address\" for the Landing pages view: the ETL (Upstack visit paths, Shopify landing_site) and app/landing_view.py (ad destinations) all key pages with it."
+  },
+  {
+   "module": "etl.page_visits",
+   "summary": "Visits per page for the Landing pages view: table page_visits_daily (migration 292), one row per Pacific day x page."
   },
   {
    "module": "etl.production_status",
@@ -710,6 +746,13 @@
    "url_pattern": "/inventory/history",
    "page_function": "inventoryHistoryPage",
    "js_file": "app/static/js/pages/inventory_history.js",
+   "public": false,
+   "bare": false
+  },
+  {
+   "url_pattern": "/landing-pages",
+   "page_function": "landingPagesPage",
+   "js_file": "app/static/js/pages/landing_pages.js",
    "public": false,
    "bare": false
   },
@@ -1259,6 +1302,50 @@
    "auth": "signed-in session or API key",
    "auth_exempt": false,
    "summary": "One landing page: the full stored copy of its current version, the list of versions, and its top ads (window=7|30, top=<1..25>)."
+  },
+  {
+   "rule": "/api/landing-pages/conversion",
+   "methods": [
+    "GET"
+   ],
+   "kind": "api",
+   "endpoint": "api.landing_pages_conversion",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "Landing pages view, conversion section: new customers' orders against visits by=site|checkout|product|page|product_checkout|product_page, grain=day|week|month, with the previous"
+  },
+  {
+   "rule": "/api/landing-pages/performance",
+   "methods": [
+    "GET"
+   ],
+   "kind": "api",
+   "endpoint": "api.landing_pages_performance",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "Landing pages view (/landing-pages): per page the share of visits (Upstack pixel), first-checkout orders and average order value (Shopify order records), Meta spend of the ads"
+  },
+  {
+   "rule": "/api/landing-pages/routing",
+   "methods": [
+    "GET"
+   ],
+   "kind": "api",
+   "endpoint": "api.landing_pages_routing",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "Landing pages view, routing map: where each ad link sends new visitors, read from the redirect service (shop.lonvera.com/__routes). status is 'unavailable' when it does not answer."
+  },
+  {
+   "rule": "/api/landing-pages/test",
+   "methods": [
+    "GET"
+   ],
+   "kind": "api",
+   "endpoint": "api.landing_pages_test",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "Landing pages view, checkout test: per product Checkout Champ against the Shopify pages (visitors from the redirect service, spend, new customers' orders, projected CPA and ROAS,"
   },
   {
    "rule": "/api/login",
@@ -3830,6 +3917,17 @@
    ],
    "kind": "page",
    "endpoint": "shell:/inventory/history",
+   "auth": "none (HTML page or health check; its data calls are protected)",
+   "auth_exempt": true,
+   "summary": ""
+  },
+  {
+   "rule": "/landing-pages",
+   "methods": [
+    "GET"
+   ],
+   "kind": "page",
+   "endpoint": "shell:/landing-pages",
    "auth": "none (HTML page or health check; its data calls are protected)",
    "auth_exempt": true,
    "summary": ""

@@ -18,6 +18,8 @@ if [ "$#" -eq 0 ]; then
   # ExpandFi login (a second refresh would rotate the token again). Its own etl_runs row ('shopify_orders'); a failure turns this deployment red below.
   ord_rc=0
   python -m etl.shopify_orders || ord_rc=$?
+  # New customers' first orders for the Landing pages view (etl.landing_orders -> landing_new_orders). Same ExpandFi login. NON-FATAL: etl_runs job 'landing_orders'.
+  python -m etl.landing_orders || echo "[run_feeds] etl.landing_orders failed (exit $?), non-fatal; see etl_runs job landing_orders" >&2
   ver_rc=0
   if [ "${FEEDS_VERIFY:-1}" != "0" ]; then
     python -m etl.feeds verify || ver_rc=$?
