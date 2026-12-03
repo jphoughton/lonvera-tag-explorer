@@ -38,6 +38,11 @@ def load_config(overrides: dict | None = None) -> dict:
         "AUTH_DISABLED": _flag(env.get("AUTH_DISABLED")),
         # Ad previews (server-side Graph call). Unset = the preview endpoints answer {"enabled": false}. Never returned or logged.
         "META_PREVIEW_TOKEN": env.get("META_PREVIEW_TOKEN", ""),
+        # Live page (/live, app/live.py). Without both Upstack values the page says so and makes no Upstack call. Never returned or logged.
+        "UPSTACK_API_KEY": env.get("UPSTACK_API_KEY", ""),
+        "UPSTACK_PIXEL_ID": env.get("UPSTACK_PIXEL_ID", ""),
+        "LIVE_VISITORS_URL": env.get("LIVE_VISITORS_URL", "https://shop.lonvera.com/__visitors"),
+        "LIVE_SYNC": False,                                    # tests: refresh inside the request instead of a background thread
         "SESSION_DAYS": int(env.get("SESSION_DAYS", "30")),
         "LOGIN_MAX_FAILS": int(env.get("LOGIN_MAX_FAILS", "5")),                 # failures per (client IP, username) in the window
         "LOGIN_MAX_FAILS_IP": int(env.get("LOGIN_MAX_FAILS_IP", "20")),          # failures per client IP in the window

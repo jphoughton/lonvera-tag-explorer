@@ -7,7 +7,7 @@ import re
 from flask import Blueprint, Response, current_app, g, jsonify, request, send_file
 from werkzeug.datastructures import MultiDict
 
-from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, landing_view as lpv, landing_test as lpt, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, funnel as fnl, queries as q, scale_views as sv, trends as trn
+from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, landing_view as lpv, landing_test as lpt, live as lv, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, funnel as fnl, queries as q, scale_views as sv, trends as trn
 
 bp = Blueprint("api", __name__)
 
@@ -1238,6 +1238,12 @@ def daily_story():
     """The daily story of one Pacific day (day=YYYY-MM-DD, default the newest): the short story, its facts (metrics against the same-weekday baseline, decomposition, cuts, change ledger,
     Meta / Google / email and text / Amazon sections), the days that have a story and the pattern scoreboard. Read-only; computed nightly by etl/daily_story.py. See app/daily_story.py."""
     return jsonify(dstory.build(db.get_conn(), request.args))
+
+
+@bp.get("/api/live")
+def live_view():
+    """Today so far (Pacific): aggregates only, from the shared server cache. Asking for this page is what lets the cache refresh. See app/live.py."""
+    return jsonify(lv.view(db.get_conn(), current_app._get_current_object()))
 
 
 @bp.get("/api/inventory/history")

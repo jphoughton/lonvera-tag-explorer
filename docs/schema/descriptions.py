@@ -34,6 +34,8 @@ GROUPS = [
 EXCLUDED = {
     "public.schema_migrations": "Migration runner bookkeeping (version, applied_at). Infrastructure, no business data.",
     "public.feed_oauth": "Holds the encrypted ExpandFi OAuth refresh token (a credential). Never documented column by column and never exposed.",
+    "public.live_cache": "Live page (/live): disposable server-side cache of the last answer of each outside source (aggregates only). Refilled by the page itself; see docs/LIVE.md.",
+    "public.live_calls": "Live page (/live): count of outside calls made per hour and source. Infrastructure, no business data.",
 }
 
 REL: dict[str, dict] = {}

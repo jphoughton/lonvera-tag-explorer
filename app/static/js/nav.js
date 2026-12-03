@@ -10,6 +10,7 @@ export const SECTIONS = [
     key: 'performance', label: 'Performance', hint: 'What happened: spend, revenue and return by platform, campaign and creative',
     pages: [
       { key: 'overview', label: 'Overview', href: '/', testid: 'nav-overview', hint: 'Every platform side by side' },
+      { key: 'live', label: 'Live', href: '/live', testid: 'nav-live', hint: 'Today so far: visitors, sales and orders as they come in' },
       { key: 'meta', label: 'Meta', href: '/?platform=meta', testid: 'nav-meta', hint: 'Meta: products, tags and creatives' },
       { key: 'google', label: 'Google', href: '/?platform=google', testid: 'nav-google', hint: 'Google: campaign types and campaigns' },
       { key: 'amazon', label: 'Amazon', href: '/amazon', testid: 'nav-amazon', hint: 'Amazon: sales, advertising, search terms and fees' },
@@ -47,6 +48,7 @@ export const SEARCH = { action: '/lookup', param: 'q', label: 'Tag lookup', plac
 // platform: '/' defaults to the Overview (platform=all); '/campaigns' always belongs to the Campaigns tab.
 const RESOLVE = [
   { re: /^\/projection(\/|$)/, section: 'plan', page: 'projections' },
+  { re: /^\/live\/?$/, section: 'performance', page: 'live' },
   { re: /^\/competitors\/?$/, section: 'creative', page: 'competitors' },
   { re: /^\/priorities\/production\/?$/, section: 'creative', page: 'production' },
   { re: /^\/priorities\/vendors\/?$/, section: 'creative', page: 'vendors' },

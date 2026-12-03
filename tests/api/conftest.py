@@ -31,9 +31,18 @@ def fx():
         pytest.skip(f"Postgres not available for API tests: {e}")
 
 
+@pytest.fixture(autouse=True)
+def _real_projection_package(monkeypatch):
+    """The projection tests point registry.PACKAGE at fake packages and the app reads it on every request, so an API test that follows one on the same worker
+    got stub results (500 on /api/projection/pnl/table). Which files share a worker depends on the run, so it showed up now and then."""
+    from app.projection import registry
+    monkeypatch.setattr(registry, "PACKAGE", "app.projection")
+
+
 def make_app(**overrides):
     cfg = {"DATABASE_URL": DB_URL, "APP_USERS": dict(USERS), "SECRET_KEY": "test-secret-key", "DEV_INSECURE_COOKIES": True,
-           "LOGIN_MAX_FAILS": 5, "DB_POOL_MAX": 4, "RESPONSE_CACHE_MB": 0}          # (tests of the cache turn it on explicitly)
+           "LOGIN_MAX_FAILS": 5, "DB_POOL_MAX": 4, "RESPONSE_CACHE_MB": 0,
+           "LIVE_VISITORS_URL": "", "UPSTACK_API_KEY": "", "UPSTACK_PIXEL_ID": ""}        # (no test calls an outside source)          # (tests of the cache turn it on explicitly)
     cfg.update(overrides)
     from app.projection import registry
     fake, registry.PACKAGE = registry.PACKAGE, "app.projection"        # a projection test on this worker may have left a fake package in place: the app registers the real modules

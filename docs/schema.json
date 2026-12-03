@@ -34187,6 +34187,14 @@
   {
    "name": "public.feed_oauth",
    "reason": "Holds the encrypted ExpandFi OAuth refresh token (a credential). Never documented column by column and never exposed."
+  },
+  {
+   "name": "public.live_cache",
+   "reason": "Live page (/live): disposable server-side cache of the last answer of each outside source (aggregates only). Refilled by the page itself; see docs/LIVE.md."
+  },
+  {
+   "name": "public.live_calls",
+   "reason": "Live page (/live): count of outside calls made per hour and source. Infrastructure, no business data."
   }
  ],
  "metrics": [
