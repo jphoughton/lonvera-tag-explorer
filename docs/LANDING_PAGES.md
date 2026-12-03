@@ -92,6 +92,10 @@ Rows: Spend, Sessions, Cost per session, Add to carts, Add to cart rate (ATC / s
 
 `?group=day|week|month` (the Days / Weeks / Months control): Monday weeks or calendar months, counts summed and ratios taken from the sums; a short one shows its day count. Today stays its own column.
 
+## Pull latest now
+
+`POST /api/landing-pages/refresh` starts one pull of today in a background thread of the web service (app/lp_refresh.py, about 2 minutes, one at a time, not within 3 minutes of the last good one); `GET` says whether it runs. Job `lp_funnel_today` in etl_runs.
+
 ## Runs
 
 Nightly on the etl service: the last 3 days. Hourly on the live service: `--today` (shown as its own column, not in the total). Backfill, one day per set of requests (Upstack allows 30 funnel queries a minute): `python -m etl.lp_funnel --since 2026-11-01`.
