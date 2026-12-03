@@ -50,7 +50,7 @@ const card = (title, d, metrics, values, testid, groups, note) => h('section', {
 
 function section(name, d, cards, min = 300) {
   // a card is as wide as its columns need, so as many sit side by side as the screen holds
-  return h('div', { class: 'ldg-block' }, h('h2', { class: 'ldg-head' }, name), h('div', { class: 'ldg-grid', style: `--ldg-col: ${Math.max(min, 165 + d.columns.length * 62)}px` }, cards));
+  return h('div', { class: 'ldg-block' }, h('h2', { class: 'ldg-head' }, name), h('div', { class: 'ldg-grid', style: `--ldg-col: ${Math.max(min, 175 + d.columns.length * (d.group === 'day' ? 64 : 94))}px` }, cards));
 }
 
 function funnels(all, p) {
