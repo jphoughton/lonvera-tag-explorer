@@ -250,7 +250,7 @@ def checkout_projection(src, rules: "PageRules", names: dict, lo: dt.date, hi: d
     seen: dict[str, dict] = {}
     for r in src.visits(first, last):
         path = r["path"]
-        if checkout_slug(path) or not rules.is_landing(path) or rules.product(path) not in names:
+        if checkout_slug(path) or not rules.is_landing(path) or rules.product(path) not in names or rules.product(path) not in ORDER_PRODUCT_SLUG.values():
             continue
         acc = seen.setdefault(rules.product(path), {"CheckoutChamp": 0, "Shopify": 0, None: 0})
         acc[checkout_of(path)] += int(r["visits"])
