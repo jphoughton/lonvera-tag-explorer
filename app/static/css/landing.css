@@ -1,28 +1,32 @@
 /* landing: Landing pages (/landing-pages): funnel tables and routing map. Class names start with ldg- (never ad-: ad blockers hide those). */
-.page[data-level="landing-pages"] { max-width: 1480px; margin: 0 auto; }
+.page[data-level="landing-pages"] { max-width: 2400px; margin: 0 auto; }
 body:has(.page[data-level="landing-pages"]) { background: var(--lv-surface-2); }
-.ldg-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgb(15 36 35 / 0.06); padding: 16px 18px; margin-top: 16px; min-width: 0; }
-.ldg-title { font-size: 16px; font-weight: 700; margin: 0 0 12px; }
-.ldg-sub { font-size: 14px; font-weight: 700; margin: 22px 0 8px; }
+.ldg-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgb(15 36 35 / 0.06); padding: 14px 14px 6px; min-width: 0; }
+.ldg-title { font-size: 14px; font-weight: 700; margin: 0 0 10px; }
+.ldg-head { font-size: 18px; font-weight: 700; margin: 26px 0 10px; }
+.ldg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--ldg-col), 100%), 1fr)); gap: 14px; align-items: start; }
+.ldg-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
+.ldg-note { color: var(--muted); font-size: 13px; }
+.ldg-table .ldg-today { background: var(--head-bg); }
 .ldg-caption { color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 12px; max-width: 110ch; overflow-wrap: anywhere; }
 .ldg-section { margin-top: 24px; }
+.ldg-map .ldg-card { margin-top: 14px; padding-bottom: 14px; }
 details.ldg-section { padding: 14px 18px; }
 .ldg-section > summary { cursor: pointer; font-size: 15px; font-weight: 700; }
 .ldg-error { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 10px 12px; margin: 12px 0 0; }
 
 /* tables run edge to edge inside their card and scroll inside it; the metric names stay put */
-.ldg-scroll { overflow-x: auto; margin: 0 -18px; }
-.ldg-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
-.ldg-table th, .ldg-table td { padding: 9px 8px; white-space: nowrap; border-bottom: 1px solid var(--line-soft); background: var(--panel); text-align: left; font-weight: 400; vertical-align: middle; }
+.ldg-scroll { overflow-x: auto; margin: 0 -14px; }
+.ldg-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ldg-table th, .ldg-table td { padding: 5px 5px; white-space: nowrap; border-bottom: 1px solid var(--line-soft); background: var(--panel); text-align: left; font-weight: 400; vertical-align: middle; }
 .ldg-table .num { text-align: right; }
-.ldg-table th:first-child, .ldg-table td:first-child { padding-left: 18px; }
-.ldg-table th:last-child, .ldg-table td:last-child { padding-right: 18px; }
-.ldg-table thead th { white-space: normal; vertical-align: bottom; background: var(--head-bg); color: var(--head-ink); font-size: 13px; font-weight: 600; border-top: 1px solid var(--line-soft); border-bottom-color: var(--line); padding-top: 10px; padding-bottom: 10px; }
-.ldg-table .labelcol { position: sticky; left: 0; z-index: 1; white-space: nowrap; width: 100%; min-width: 190px; box-shadow: 1px 0 0 var(--line); }
+.ldg-table th:first-child, .ldg-table td:first-child { padding-left: 14px; }
+.ldg-table th:last-child, .ldg-table td:last-child { padding-right: 14px; }
+.ldg-table thead th { background: var(--head-bg); color: var(--head-ink); font-size: 12px; font-weight: 600; border-top: 1px solid var(--line-soft); border-bottom-color: var(--line); }
+.ldg-table .labelcol { position: sticky; left: 0; z-index: 1; box-shadow: 1px 0 0 var(--line); }
 .ldg-table tbody tr:last-child > * { border-bottom: 0; }
 .ldg-table tr.ldg-group > * { border-top: 2px solid var(--line); }
 .ldg-table td.ldg-total, .ldg-table th.ldg-total { font-weight: 700; border-left: 2px solid var(--line); }
-.ldg-partial { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 
 /* where traffic goes */
 .ldg-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr)); gap: 0 16px; }
@@ -31,4 +35,4 @@ details.ldg-section { padding: 14px 18px; }
 .ldg-dest-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .ldg-dest-line a { overflow-wrap: anywhere; min-width: 0; }
 .ldg-share { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 46px; text-align: right; }
-@media (max-width: 560px) { .ldg-card { padding: 12px; } .ldg-scroll { margin: 0 -12px; } .ldg-table .labelcol { width: auto; min-width: 150px; white-space: normal; } .ldg-table th:first-child, .ldg-table td:first-child { padding-left: 12px; } }
+@media (max-width: 560px) { .ldg-card { padding: 12px 12px 4px; } .ldg-scroll { margin: 0 -12px; } .ldg-table .labelcol { min-width: 140px; white-space: normal; } .ldg-table th:first-child, .ldg-table td:first-child { padding-left: 12px; } }

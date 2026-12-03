@@ -33,6 +33,20 @@ def test_one_table_for_all_and_one_per_product(page):
     assert "50%" in routing.inner_text()
 
 
+def test_today_can_be_added_alone_or_hidden_and_funnels_sit_side_by_side(page):
+    page.set_viewport_size({"width": 1900, "height": 900})
+    heads = lambda: page.locator("[data-testid=landing-funnel-all] thead th").all_inner_texts()
+    goto(page, "?window=7d")
+    assert heads()[-2:] == ["Today", "Total"] and len(heads()) == 10
+    goto(page, "?window=7d&today=only")
+    assert heads() == ["Metric", "Today"]
+    tops = [page.locator(f"[data-testid=landing-funnel-all{s}]").bounding_box()["y"] for s in ("", "-shopify", "-champ")]
+    assert tops[0] == tops[1] == tops[2]
+    page.locator("[data-today=hide]").click()
+    page.wait_for_function("() => document.querySelector('[data-testid=landing-funnel-all] thead')?.innerText.includes('Total')")
+    assert "Today" not in heads() and len(heads()) == 9
+
+
 @pytest.mark.allow_errors
 def test_unreachable_services_show_error_states(page):
     page.route("**/api/landing-pages/routing", lambda route: route.fulfill(json={"status": "unavailable", "error": "The routing map cannot be shown.", "entries": [], "facts": []}))
