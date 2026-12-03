@@ -16,8 +16,10 @@ METRICS = (("spend", "Spend", "money"), ("sessions", "Sessions", "int"), ("cost_
            ("session_to_checkout", "Session to checkout", "rate"), ("atc_to_checkout", "Add to cart to checkout", "rate"), ("purchases", "Purchases", "int"),
            ("checkout_to_purchase", "Checkout to purchase", "rate"), ("session_to_purchase", "Session to purchase", "rate"), ("cpa", "CPA", "money2"), ("roas", "ROAS", "roas"))
 SIDES = (("shopify", "Shopify"), ("champ", "Checkout Champ"), ("none", "No checkout identified"))
-STORE_METRICS = (("sessions_landing", "Sessions, landing pages", "int"), ("sessions_other", "Sessions, other", "int"), ("sessions_all", "Sessions, all", "int"),
-                 ("new_customers", "New customers", "int"), ("nc_revenue", "New-customer revenue", "money"), ("spend", "Spend", "money"),
+STORE_METRICS = (("spend", "Spend", "money"),
+                 ("sessions_landing", "Sessions, landing pages", "int"), ("sessions_other", "Sessions, other", "int"), ("sessions_all", "Sessions, all", "int"),
+                 ("cost_per_landing_session", "Cost per landing page session", "money2"), ("cost_per_session", "Cost per session, all", "money2"),
+                 ("new_customers", "New customers", "int"), ("nc_revenue", "New-customer revenue", "money"),
                  ("nc_per_session", "New customers per session", "rate"), ("aov", "Average order value", "money2"), ("cpa", "CPA", "money2"), ("roas", "ROAS", "roas"))
 STORE_CAPTION = "All traffic and all new customers of the same day, whenever they first visited. Upstack, Pacific days."
 SPLIT_CAPTION = ("A page’s checkout is the one its visitors reached that day. From Dec 1 a page with no checkout identified counts as Shopify; before that, its sessions of the last 7 days are looked at, and it is shown on its own line if still unclear. Each product’s spend is split over its page groups by their share of sessions. "
@@ -50,6 +52,7 @@ def store_column(rows: list[dict]) -> dict:
     s = {k: sum(float(r[k]) for r in rows) for k in ("sessions_all", "sessions_landing", "new_customers", "nc_revenue", "spend")}
     return {"sessions_landing": int(s["sessions_landing"]), "sessions_other": int(s["sessions_all"] - s["sessions_landing"]), "sessions_all": int(s["sessions_all"]),
             "new_customers": int(s["new_customers"]), "nc_revenue": round(s["nc_revenue"], 2), "spend": round(s["spend"], 2),
+            "cost_per_landing_session": _div(s["spend"] or None, s["sessions_landing"], 2), "cost_per_session": _div(s["spend"] or None, s["sessions_all"], 2),
             "nc_per_session": _div(s["new_customers"], s["sessions_all"], 4), "aov": _div(s["nc_revenue"] or None, s["new_customers"], 2),
             "cpa": _div(s["spend"] or None, s["new_customers"], 2), "roas": _div(s["nc_revenue"], s["spend"], 2)}
 
