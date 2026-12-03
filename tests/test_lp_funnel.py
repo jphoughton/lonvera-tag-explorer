@@ -17,7 +17,7 @@ def test_spend_is_named_by_ad_set_then_campaign_and_the_rest_is_shared_out():
     assert E.named_product("All_WW_Internal_R1-R4-Statics", "All_WW_Testing_CostCaps") is None
     row = lambda adset, spend: {"adsetName": adset, "campaignName": "All_WW_Testing", "meta.spend": spend}
     got = E.allocate(1000.0, [row("BeefLiver_x", 300), row("Boneflex_x", 100), row("VitaBelle_x", 100), row("All_x", 400)])
-    assert got == {"all": 1000.0, "beef-liver": 600.0, "vita-bull": 0.0, "boneflex": 200.0}
+    assert got == {"all": 1000.0, "beef-liver": 600.0, "vita-bull": 0.0, "boneflex": 200.0, "vita-belle": 200.0}
 
 
 def test_counts_link_sessions_add_both_checkouts_and_buy_as_new_customers():
@@ -59,3 +59,19 @@ def test_totals_take_ratios_from_sums_and_today_is_left_out():
 def test_nightly_and_hourly_scripts_run_the_pull():
     assert "python -m etl.lp_funnel || echo" in (ROOT / "scripts" / "deploy" / "run_etl.sh").read_text()
     assert "python -m etl.lp_funnel --today || echo" in (ROOT / "scripts" / "deploy" / "run_live.sh").read_text()
+
+
+def test_checkout_split_places_spend_by_sessions_and_the_same_day_table_adds_up():
+    from app import landing_view as lv
+    day = D(2026, 12, 2)
+    seen = lv.Checkouts([{"day": day, "path": "/a", "champ": 0, "shopify": 9}, {"day": day, "path": "/b", "champ": 9, "shopify": 0}, {"day": day, "path": "/c", "champ": 1, "shopify": 1}])
+    assert E.by_side(["/a", "/b", "/c"], seen, day) == {"shopify": ["/a"], "champ": ["/b"], "none": ["/c"]}
+    assert E.by_side(["/c"], seen, day, lambda p: E.session_side((1, 7))) == {"shopify": ["/c"]}
+    assert [E.session_side(x) for x in ((6, 1), (1, 2), (0, 2))] == ["champ", "none", "none"]
+    assert E.share(100.0, {"shopify": 3, "champ": 1}) == {"shopify": 75.0, "champ": 25.0} and E.share(10.0, {}) == {"none": 10.0}
+    store = {"day": day, "sessions_all": 4065, "sessions_landing": 3709, "new_customers": 60, "nc_revenue": 5050, "spend": 7893}
+    got = V.payload([row(day)], day, day, day, [{**row(day, spend=40), "checkout": "champ"}], [store])
+    s = got["store"]["values"]
+    assert (s["sessions_other"][-1], s["cpa"][-1], s["roas"][-1], s["aov"][-1]) == (356, 131.55, 0.64, 84.17)
+    assert [m["label"] for m in got["store"]["metrics"]][:3] == ["Sessions, landing pages", "Sessions, other", "Sessions, all"]
+    assert [c["name"] for c in got["tables"][0]["checkouts"]] == ["Shopify", "Checkout Champ", "No checkout identified"] and got["tables"][0]["checkouts"][1]["values"]["spend"][-1] == 40

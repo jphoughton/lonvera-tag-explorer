@@ -1,6 +1,6 @@
 """Landing pages (/landing-pages): one funnel table for all products and one per product, metrics as rows and days as columns with a window total.
 
-Reads lp_funnel_daily only (filled from Upstack by etl/lp_funnel.py); nothing here calls Upstack. A total sums counts and money over the days first and takes every ratio from those sums."""
+Also the same funnel split by checkout, and one same-day all-traffic table. Reads lp_funnel_daily, lp_funnel_checkout_daily and lp_store_daily only (filled from Upstack by etl/lp_funnel.py); nothing here calls Upstack. A total sums counts and money over the days first and takes every ratio from those sums."""
 from __future__ import annotations
 
 import datetime as dt
@@ -15,6 +15,13 @@ METRICS = (("spend", "Spend", "money"), ("sessions", "Sessions", "int"), ("cost_
            ("atc_rate", "Add to cart rate", "rate"), ("cost_per_atc", "Cost per add to cart", "money2"), ("checkouts", "Checkout starts", "int"),
            ("session_to_checkout", "Session to checkout", "rate"), ("atc_to_checkout", "Add to cart to checkout", "rate"), ("purchases", "Purchases", "int"),
            ("checkout_to_purchase", "Checkout to purchase", "rate"), ("session_to_purchase", "Session to purchase", "rate"), ("cpa", "CPA", "money2"), ("roas", "ROAS", "roas"))
+SIDES = (("shopify", "Shopify"), ("champ", "Checkout Champ"), ("none", "No checkout identified"))
+STORE_METRICS = (("sessions_landing", "Sessions, landing pages", "int"), ("sessions_other", "Sessions, other", "int"), ("sessions_all", "Sessions, all", "int"),
+                 ("new_customers", "New customers", "int"), ("nc_revenue", "New-customer revenue", "money"), ("spend", "Spend", "money"),
+                 ("nc_per_session", "New customers per session", "rate"), ("aov", "Average order value", "money2"), ("cpa", "CPA", "money2"), ("roas", "ROAS", "roas"))
+STORE_CAPTION = "All traffic and all new customers of the same day, whenever they first visited. Upstack, Pacific days."
+SPLIT_CAPTION = ("A page’s checkout is the one its visitors reached that day, or, if too few did, the one its sessions reached in the last 7 days. Each product’s spend is split over its page groups by their share of sessions. "
+                 "Sessions and purchases can count in more than one group.")
 CAPTION = ("Upstack, Pacific days. Purchases are new customers. Spend per product shares Google and mixed-product ad sets by each product’s named Meta spend. "
            "ROAS = purchases x the day’s store-wide new-customer order value / spend. On Checkout Champ, add to cart mostly records the checkout page loading.")
 
@@ -37,13 +44,28 @@ def column(rows: list[dict]) -> dict:
             "cpa": _div(s["spend"] or None, s["purchases"], 2), "roas": _div(revenue, s["spend"], 2)}
 
 
-def rows_between(conn, lo: dt.date, hi: dt.date) -> list[dict]:
-    return [dict(r) for r in conn.execute("SELECT day, product, spend, sessions, atc, checkouts, purchases, aov, loaded_at FROM lp_funnel_daily WHERE day BETWEEN %s AND %s", (lo, hi)).fetchall()]
+def store_column(rows: list[dict]) -> dict:
+    if not rows:
+        return {k: None for k, _l, _f in STORE_METRICS}
+    s = {k: sum(float(r[k]) for r in rows) for k in ("sessions_all", "sessions_landing", "new_customers", "nc_revenue", "spend")}
+    return {"sessions_landing": int(s["sessions_landing"]), "sessions_other": int(s["sessions_all"] - s["sessions_landing"]), "sessions_all": int(s["sessions_all"]),
+            "new_customers": int(s["new_customers"]), "nc_revenue": round(s["nc_revenue"], 2), "spend": round(s["spend"], 2),
+            "nc_per_session": _div(s["new_customers"], s["sessions_all"], 4), "aov": _div(s["nc_revenue"] or None, s["new_customers"], 2),
+            "cpa": _div(s["spend"] or None, s["new_customers"], 2), "roas": _div(s["nc_revenue"], s["spend"], 2)}
 
 
-def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date) -> dict:
+def rows_between(conn, lo: dt.date, hi: dt.date) -> tuple[list[dict], list[dict], list[dict]]:
+    got = lambda sql: [dict(r) for r in conn.execute(sql, (lo, hi)).fetchall()]
+    return (got("SELECT day, product, spend, sessions, atc, checkouts, purchases, aov, loaded_at FROM lp_funnel_daily WHERE day BETWEEN %s AND %s"),
+            got("SELECT day, product, checkout, spend, sessions, atc, checkouts, purchases, aov FROM lp_funnel_checkout_daily WHERE day BETWEEN %s AND %s"),
+            got("SELECT day, sessions_all, sessions_landing, new_customers, nc_revenue, spend FROM lp_store_daily WHERE day BETWEEN %s AND %s"))
+
+
+def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: list[dict] = (), store: list[dict] = ()) -> dict:
     """Columns are the days of [lo, hi] from the first one held, then today so far (`today` given only when the window runs to the latest day; it is not in the total)."""
     by = {(r["day"], r["product"]): r for r in rows}
+    sides = {(r["day"], r["product"], r["checkout"]): r for r in split}
+    totals = {r["day"]: r for r in store}
     held = sorted({r["day"] for r in rows if lo <= r["day"] <= hi})
     days = [held[0] + dt.timedelta(days=i) for i in range((hi - held[0]).days + 1)] if held else []
     partial = today if today > hi and (today, "all") in by else None
@@ -52,22 +74,27 @@ def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date) -> dict:
         columns.append({"key": partial.isoformat(), "partial": True})
     if columns:
         columns.append({"key": "total", "partial": False})
-    tables = []
-    for slug, name in PRODUCTS:
-        values = [column([by[(d, slug)]] if (d, slug) in by else []) for d in days]
-        if partial:
-            values.append(column([by[(partial, slug)]] if (partial, slug) in by else []))
+    shown = days + ([partial] if partial else [])
+
+    def values(row_of, make, metrics) -> dict:
+        got = [make([row_of(d)] if row_of(d) else []) for d in shown]
         if columns:
-            values.append(column([by[(d, slug)] for d in held if (d, slug) in by]))
-        tables.append({"product": slug, "name": name, "values": {k: [v[k] for v in values] for k, _l, _f in METRICS}})
+            got.append(make([row_of(d) for d in held if row_of(d)]))
+        return {k: [v[k] for v in got] for k, _l, _f in metrics}
+
+    tables = [{"product": slug, "name": name, "values": values(lambda d: by.get((d, slug)), column, METRICS),
+               "checkouts": [{"checkout": side, "name": label, "values": values(lambda d: sides.get((d, slug, side)), column, METRICS)} for side, label in SIDES]}
+              for slug, name in PRODUCTS]
+    as_metrics = lambda m: [{"key": k, "label": l, "format": f} for k, l, f in m]
     loaded = [r["loaded_at"] for r in rows if r.get("loaded_at")]
-    return {"view": "landing-pages", "range": {"from": lo.isoformat(), "to": hi.isoformat()}, "columns": columns, "metrics": [{"key": k, "label": l, "format": f} for k, l, f in METRICS],
-            "tables": tables, "days_held": len(held), "days_in_range": (hi - lo).days + 1, "loaded_at": max(loaded).isoformat() if loaded else None, "caption": CAPTION}
+    return {"view": "landing-pages", "range": {"from": lo.isoformat(), "to": hi.isoformat()}, "columns": columns, "metrics": as_metrics(METRICS), "tables": tables,
+            "store": {"metrics": as_metrics(STORE_METRICS), "values": values(totals.get, store_column, STORE_METRICS), "caption": STORE_CAPTION},
+            "split_caption": SPLIT_CAPTION, "days_held": len(held), "days_in_range": (hi - lo).days + 1, "loaded_at": max(loaded).isoformat() if loaded else None, "caption": CAPTION}
 
 
 def build(conn, w: q.WindowSpec, meta: q.DataMeta, today: dt.date | None = None) -> dict:
     lo, hi = w.span(meta)
     today = today or dt.datetime.now(PT).date()
     latest = hi >= meta.data_through
-    rows = rows_between(conn, lo, max(hi, today) if latest else hi)
-    return {**payload(rows, lo, hi, today if latest else hi), "window": w.info(meta)}
+    rows, split, store = rows_between(conn, lo, max(hi, today) if latest else hi)
+    return {**payload(rows, lo, hi, today if latest else hi, split, store), "window": w.info(meta)}

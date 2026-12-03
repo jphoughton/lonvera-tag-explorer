@@ -4415,6 +4415,26 @@ rel("public.lp_funnel_daily", group="upstack", kind="table",
           "checkouts": "Of those sessions, Shopify checkout starts plus Checkout Champ checkout page views.", "purchases": "New customers who bought within 1 day of viewing a landing path.",
           "aov": "Store-wide new-customer order value of the day.", "loaded_at": "When the row was written."})
 
+rel("public.lp_funnel_checkout_daily", group="upstack", kind="table",
+    purpose="The /landing-pages funnel split by the checkout each landing page used.",
+    grain="one row per (Pacific day, product, checkout)", source="etl/lp_funnel.py (Upstack only); the checkout per page from page_checkout_daily",
+    refresh="with lp_funnel_daily", coverage="from the first backfill",
+    caveats=["sessions, atc, checkouts and purchases do not add across checkouts or products: one person can count in several. spend adds.",
+             "none = pages whose checkout could not be seen, also by session over 7 days (fewer than 3 session-linked checkout starts, or both checkouts)."],
+    cols={"day": "Pacific day.", "product": "all, beef-liver, vita-bull or boneflex.", "checkout": "shopify, champ or none.",
+          "spend": "The product's spend of the day times this group's share of its sessions; all: the products' added up (Vita Belle in).",
+          "sessions": "Sessions that viewed a path of the group.", "atc": "Of them, the ones that added to cart.",
+          "checkouts": "Of them, Shopify checkout starts plus Checkout Champ checkout page views.", "purchases": "New customers who bought within 1 day of viewing a path of the group.",
+          "aov": "Store-wide new-customer order value of the day.", "loaded_at": "When the row was written."})
+
+rel("public.lp_store_daily", group="upstack", kind="table",
+    purpose="All traffic and all new customers of one day, not linked to each other, for the same-day table of /landing-pages.",
+    grain="one row per Pacific day", source="etl/lp_funnel.py (Upstack only)", refresh="with lp_funnel_daily", coverage="from the first backfill",
+    caveats=["A new customer counts on the day of the order, whenever they first visited."],
+    cols={"day": "Pacific day.", "sessions_all": "tracked.sessions.", "sessions_landing": "Sessions that viewed any landing path (the funnel's all-products sessions).",
+          "new_customers": "orders.new_customers.", "nc_revenue": "orders.new_customer_total_revenue.", "spend": "channel.spend.", "aov": "orders.new_customer_total_aov.",
+          "loaded_at": "When the row was written."})
+
 rel("public.landing_new_orders", group="orders", kind="table",
     purpose="One row per new customer's first Shopify order with what ties it to a landing page, for the Landing pages view. No customer data.",
     grain="one row per order (order_id is the primary key); only a customer's first order ever", source="etl/landing_orders.py: ExpandFi warehouse, merchant 1452, table shopify_orders (read-only)",

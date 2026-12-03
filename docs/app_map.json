@@ -551,7 +551,7 @@
   },
   {
    "module": "etl.lp_funnel",
-   "summary": "The funnel on /landing-pages: table lp_funnel_daily (migration 303), one row per (Pacific day, product), from Upstack only. Both checkouts are combined."
+   "summary": "The tables of /landing-pages, from Upstack only: lp_funnel_daily (migration 303, per day and product, both checkouts combined), and (migration 304) lp_funnel_checkout_daily (the same"
   },
   {
    "module": "etl.media_type",

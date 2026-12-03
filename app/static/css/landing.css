@@ -3,6 +3,7 @@
 body:has(.page[data-level="landing-pages"]) { background: var(--lv-surface-2); }
 .ldg-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgb(15 36 35 / 0.06); padding: 16px 18px; margin-top: 16px; min-width: 0; }
 .ldg-title { font-size: 16px; font-weight: 700; margin: 0 0 12px; }
+.ldg-sub { font-size: 14px; font-weight: 700; margin: 22px 0 8px; }
 .ldg-caption { color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 12px; max-width: 110ch; overflow-wrap: anywhere; }
 .ldg-section { margin-top: 24px; }
 details.ldg-section { padding: 14px 18px; }
