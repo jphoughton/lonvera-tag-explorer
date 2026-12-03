@@ -129,6 +129,10 @@ import mock_email  # noqa: E402  (Email: /api/email/*, built on the real payload
 
 mock_email.register(app, dict(Bad=Bad))
 
+import mock_live  # noqa: E402  (Live: /api/live, built on the real payload code in app/live.py over made-up cache rows)
+
+mock_live.register(app)
+
 import mock_lookup  # noqa: E402  (Tag lookup: /api/tag-lookup, built on the real matching code in app/lookup.py over a few made-up rows)
 
 mock_lookup.register(app, dict(Bad=Bad))
@@ -166,7 +170,7 @@ def shell(*_a, **_k):
     return send_from_directory(STATIC, "index.html")
 
 
-for rule in ("/", "/login", "/google", "/amazon", "/no-attribution", "/funnel", "/campaigns", "/countries", "/pages", "/promotions", "/madre-review", "/trends", "/daily", "/email", "/inventory/history", "/priorities", "/priorities/v/<tok>", "/priorities/production", "/priorities/vendors", "/priorities/board", "/competitors", "/priorities/vendor/<tok>", "/lookup", "/p/<slug>", "/ad/<rid>"):
+for rule in ("/", "/login", "/google", "/amazon", "/no-attribution", "/funnel", "/campaigns", "/countries", "/pages", "/promotions", "/madre-review", "/trends", "/daily", "/email", "/inventory/history", "/live", "/priorities", "/priorities/v/<tok>", "/priorities/production", "/priorities/vendors", "/priorities/board", "/competitors", "/priorities/vendor/<tok>", "/lookup", "/p/<slug>", "/ad/<rid>"):
     app.add_url_rule(rule, endpoint="shell" + rule, view_func=shell)
 
 

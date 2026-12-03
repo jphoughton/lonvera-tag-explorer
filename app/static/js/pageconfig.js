@@ -50,6 +50,7 @@ export const PAGES = [
   { id: 'madre-review', re: /^\/madre-review\/?$/, filters: [], parent: toOverview },
   { id: 'trends', re: /^\/trends\/?$/, filters: [], parent: toOverview },
   { id: 'daily', re: /^\/daily\/?$/, filters: [], parent: toOverview },
+  { id: 'live', re: /^\/live\/?$/, filters: [], parent: toOverview },
   { id: 'inventory-history', re: /^\/inventory\/history\/?$/, filters: [], parent: toOverview },
   { id: 'email', re: /^\/email\/?$/, filters: [], parent: toOverview },
   { id: 'priorities', re: /^\/priorities\/?$/, filters: [], parent: toOverview },

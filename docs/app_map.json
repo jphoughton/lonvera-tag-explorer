@@ -714,6 +714,13 @@
    "bare": false
   },
   {
+   "url_pattern": "/live",
+   "page_function": "livePage",
+   "js_file": "app/static/js/pages/live.js",
+   "public": false,
+   "bare": false
+  },
+  {
    "url_pattern": "/login",
    "page_function": "loginPage",
    "js_file": "app/static/js/pages/login.js",
@@ -1259,6 +1266,17 @@
    "auth": "signed-in session or API key",
    "auth_exempt": false,
    "summary": "One landing page: the full stored copy of its current version, the list of versions, and its top ads (window=7|30, top=<1..25>)."
+  },
+  {
+   "rule": "/api/live",
+   "methods": [
+    "GET"
+   ],
+   "kind": "api",
+   "endpoint": "api.live_view",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "Today so far (Pacific): aggregates only, from the shared server cache. Asking for this page is what lets the cache refresh. See app/live.py."
   },
   {
    "rule": "/api/login",
@@ -3830,6 +3848,17 @@
    ],
    "kind": "page",
    "endpoint": "shell:/inventory/history",
+   "auth": "none (HTML page or health check; its data calls are protected)",
+   "auth_exempt": true,
+   "summary": ""
+  },
+  {
+   "rule": "/live",
+   "methods": [
+    "GET"
+   ],
+   "kind": "page",
+   "endpoint": "shell:/live",
    "auth": "none (HTML page or health check; its data calls are protected)",
    "auth_exempt": true,
    "summary": ""

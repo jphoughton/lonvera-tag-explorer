@@ -873,7 +873,7 @@ def test_existing_deep_links_keep_their_meaning(page, base_url):
 
 # ---------------------------------------------------------------- top navigation (js/nav.js): sections, page tabs, tag search
 SECTION_TABS = {
-    "performance": ["Overview", "Meta", "Google", "Amazon", "Campaigns", "Trends", "Story", "Email"],
+    "performance": ["Overview", "Live", "Meta", "Google", "Amazon", "Campaigns", "Trends", "Story", "Email"],
     "creative": ["Priorities", "Creative Pipeline", "Vendors", "Competitors", "Test to scale", "Madre review"],
 }
 
