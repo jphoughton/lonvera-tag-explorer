@@ -69,7 +69,7 @@ API: `GET /api/landing-pages?window=7|30&top=5` (pages ordered by spend, each wi
 
 # The Landing pages view (`/landing-pages`)
 
-One funnel table for all products and one each for Beef Liver, Vital Bull and Boneflex (Vita Belle counts in the total only). Metrics are rows, Pacific days are columns, then a window total (counts and money summed first, ratios from the sums). Checkout Champ and Shopify are combined. Upstack only: no Shopify or Checkout Champ database. The page reads `lp_funnel_daily` (migration 303) and never calls Upstack; `app/lp_funnel_view.py` builds the payload for `GET /api/landing-pages/summary?window=|from&to`.
+One funnel table for all products and one each for Beef Liver, Vital Bull and Boneflex (Vita Belle counts in the total only). Metrics are rows, Pacific days are columns, then a window total (counts and money summed first, ratios from the sums). Upstack only: no Shopify or Checkout Champ database. The page reads `lp_funnel_daily` (migration 303) and never calls Upstack; `app/lp_funnel_view.py` builds the payload for `GET /api/landing-pages/summary?window=|from&to`.
 
 Rows: Spend, Sessions, Cost per session, Add to carts, Add to cart rate (ATC / sessions), Cost per add to cart, Checkout starts, Session to checkout, Add to cart to checkout, Purchases, Checkout to purchase, Session to purchase, CPA, ROAS.
 
@@ -81,6 +81,11 @@ Rows: Spend, Sessions, Cost per session, Add to carts, Add to cart rate (ATC / s
 * **Checkout starts.** Session-linked, then Shopify `initiate_checkout` on lonvera.com, plus (asked separately) the Checkout Champ checkout page view.
 * **Purchases.** New customers only, visitor link, 1 day window.
 * **CPA** = spend / purchases. **ROAS** = purchases x the day's store-wide `orders.new_customer_total_aov` / spend.
+
+## By checkout and same day (migration 304)
+
+* **By checkout** (`lp_funnel_checkout_daily`): each funnel table is repeated for Shopify, Checkout Champ and No checkout identified. A page's checkout is `landing_view.Checkouts(page_checkout_daily).over(path, day, day)` (5 or more starters, 70% on one side, else filled from a named day within 7). A product's daily spend is split over its page groups by share of sessions; all products = the union of paths, spend = the products' added up. A page still unnamed is looked at again by session: its checkout starts within the same session over the last 7 days (3 or more, 70% on one side). Pages that send very few people to any checkout, or both, stay in the third group.
+* **All traffic, same day** (`lp_store_daily`): landing, other and all sessions, new customers, their revenue, spend, new customers per session, order value, CPA, ROAS. Orders are not linked to sessions.
 
 ## Runs
 

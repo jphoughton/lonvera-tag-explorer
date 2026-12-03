@@ -106,7 +106,9 @@ def register(app, deps):
             lo, hi = w.span(meta)
             rows = [{"day": lo + dt.timedelta(days=i), "product": p, "spend": 1000.0, "sessions": 400, "atc": 40, "checkouts": 20, "purchases": 5, "aov": 80.0, "loaded_at": None}
                     for i in range((min(hi, LAST) - lo).days + 1) for p, _n in F.PRODUCTS]
-            return jsonify({**F.payload(rows, lo, hi, hi), "window": w.info(meta)})
+            split = [{**r, "checkout": c, "spend": 500.0} for r in rows for c in ("shopify", "champ")]
+            store = [{"day": r["day"], "sessions_all": 450, "sessions_landing": 400, "new_customers": 5, "nc_revenue": 400.0, "spend": 1000.0} for r in rows if r["product"] == "all"]
+            return jsonify({**F.payload(rows, lo, hi, hi, split, store), "window": w.info(meta)})
         except q.ApiError as e:
             raise Bad(e.message)
 

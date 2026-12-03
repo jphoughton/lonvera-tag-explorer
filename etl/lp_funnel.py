@@ -1,4 +1,5 @@
-"""The funnel on /landing-pages: table lp_funnel_daily (migration 303), one row per (Pacific day, product), from Upstack only. Both checkouts are combined.
+"""The tables of /landing-pages, from Upstack only: lp_funnel_daily (migration 303, per day and product, both checkouts combined), and (migration 304) lp_funnel_checkout_daily (the same
+funnel split by the checkout each page used) and lp_store_daily (all traffic against new customers of the same day, not linked to each other).
 
   spend      all products: channel.spend. A product: channel.spend x its named Meta spend / all named Meta spend, where Meta spend is named by ad set name, then campaign name
              (so Google and mixed-product ad sets are shared out in proportion);
@@ -32,6 +33,12 @@ TOTAL = "all"
 PRODUCTS = ("beef-liver", "vita-bull", "boneflex")
 NAMES = (("vita-belle", r"vital?[ _-]*belle"), ("vita-bull", r"vital?[ _-]*bull"), ("boneflex", r"bone[ _-]*flex"), ("beef-liver", r"liver"))
 COLUMNS = ["day", "product", "spend", "sessions", "atc", "checkouts", "purchases", "aov"]
+SPLIT_COLUMNS = ["day", "product", "checkout", "spend", "sessions", "atc", "checkouts", "purchases", "aov"]
+STORE_COLUMNS = ["day", "sessions_all", "sessions_landing", "new_customers", "nc_revenue", "spend", "aov"]
+SPEND_PRODUCTS = (*PRODUCTS, "vita-belle")          # every product that can be named by spend: their splits add to channel.spend
+SIDES = ("shopify", "champ", "none")                # none: pages whose checkout could not be seen (too few starters, or both)
+SIDE_OF = {"Shopify": "shopify", "CheckoutChamp": "champ"}
+SESSION_DAYS, SESSION_MIN = 7, 3                    # the session-linked second look at pages still unnamed
 
 
 def named_product(adset: str, campaign: str) -> str | None:
@@ -52,7 +59,7 @@ def allocate(channel_spend: float, rows: list[dict]) -> dict[str, float]:
             named[slug] = named.get(slug, 0.0) + upstack_api.num(r.get("meta.spend"))
     total = sum(named.values())
     out = {TOTAL: channel_spend}
-    for slug in PRODUCTS:
+    for slug in SPEND_PRODUCTS:
         out[slug] = channel_spend * named.get(slug, 0.0) / total if total else 0.0
     return out
 
@@ -66,14 +73,17 @@ def _query(client, day: dt.date, measures: list[str], dimensions: list[str] | No
     return ((res[0].get("data") or {}).get("primary") or []) if res else []
 
 
-def money(client, day: dt.date) -> tuple[dict[str, float], float | None]:
-    """({product: spend}, store-wide new-customer order value) of one day."""
-    tot = _query(client, day, ["channel.spend", "orders.new_customer_total_aov"])
+def money(client, day: dt.date) -> tuple[dict[str, float], dict]:
+    """({product: spend}, the day's store figures: tracked sessions, new customers, their revenue and order value)."""
+    got = _query(client, day, ["channel.spend", "tracked.sessions", "orders.new_customers", "orders.new_customer_total_revenue", "orders.new_customer_total_aov"])
     rows = _query(client, day, ["meta.spend"], ["campaign", "adset"])
-    spend = upstack_api.num(tot[0].get("channel.spend")) if tot else 0.0
+    tot = got[0] if got else {}
+    spend = upstack_api.num(tot.get("channel.spend"))
     if not spend or not rows:
         raise upstack_api.UpstackError(f"{day}: Upstack returned no spend")
-    return allocate(spend, rows), upstack_api.num(tot[0].get("orders.new_customer_total_aov")) or None
+    store = {"spend": spend, "sessions_all": int(upstack_api.num(tot.get("tracked.sessions"))), "new_customers": int(upstack_api.num(tot.get("orders.new_customers"))),
+             "nc_revenue": round(upstack_api.num(tot.get("orders.new_customer_total_revenue")), 2), "aov": upstack_api.num(tot.get("orders.new_customer_total_aov")) or None}
+    return allocate(spend, rows), store
 
 
 def landing_paths(visits: dict[str, int], rules, names) -> dict[str, list[str]]:
@@ -82,7 +92,7 @@ def landing_paths(visits: dict[str, int], rules, names) -> dict[str, list[str]]:
     for t in lf.plan(visits, rules, names, lambda p: None):
         if t["level"] == "total":
             out[TOTAL] = t["paths"]
-        elif t["level"] == "product" and t["product"] in PRODUCTS:
+        elif t["level"] == "product" and t["product"] in SPEND_PRODUCTS:
             out[t["product"]] = t["paths"]
     return out
 
@@ -103,24 +113,96 @@ def paths_for(conn, rules, names, day: dt.date) -> dict[str, list[str]]:
     return landing_paths({r[0]: int(r[1]) for r in got}, rules, names)
 
 
-def pull_day(conn, funnels: lf.Funnels, rules, names, day: dt.date) -> list[tuple]:
-    spend, aov = money(funnels.client, day)
-    paths = paths_for(conn, rules, names, day)
-    if TOTAL not in paths:
-        raise upstack_api.UpstackError(f"{day}: no landing paths (page_visits_daily is empty for these days)")
-    rows = []
-    for product in (TOTAL, *PRODUCTS):
-        got = counts(funnels, day, product, paths[product]) if paths.get(product) else (0, 0, 0, 0)
-        rows.append((day, product, round(spend[product], 2), *got, None if aov is None else round(aov, 4)))
-    if not rows[0][3]:
-        raise upstack_api.UpstackError(f"{day}: Upstack returned no sessions at all")
+def session_side(starts: tuple[int, int]) -> str:
+    """shopify | champ | none from (Checkout Champ, Shopify) sessions that went from the page to a checkout."""
+    champ, shopify = starts
+    n = champ + shopify
+    if n < SESSION_MIN or max(champ, shopify) / n < lv.SIDE_SHARE:
+        return "none"
+    return "champ" if champ > shopify else "shopify"
+
+
+def session_starts(funnels: lf.Funnels, day: dt.date, path: str) -> tuple[int, int]:
+    """The page's checkout starts within the same session over the SESSION_DAYS ending `day`: for pages the visitor-linked observation cannot name."""
+    lo, view = day - dt.timedelta(days=SESSION_DAYS - 1), lf._view([path])
+    return tuple(funnels.counts(lo, day, view, step, link="session")[1] for step in (lf.champ_checkout_step(None), lf.SHOP_START))
+
+
+def by_side(paths: list[str], checkouts: lv.Checkouts, day: dt.date, fallback=None) -> dict[str, list[str]]:
+    """{shopify | champ | none: the paths whose visitors were seen to use that checkout that day}."""
+    out: dict[str, list[str]] = {}
+    for p in paths:
+        side = SIDE_OF.get(checkouts.over(p, day, day))
+        out.setdefault(side or (fallback(p) if fallback else "none"), []).append(p)
+    return out
+
+
+def share(spend: float, sessions: dict[str, int]) -> dict[str, float]:
+    """One product's spend over its page groups by their share of sessions; with no sessions it stays in 'none'."""
+    total = sum(sessions.values())
+    return {s: spend * n / total for s, n in sessions.items()} if total else {"none": spend}
+
+
+def split_day(funnels: lf.Funnels, day: dt.date, spend: dict, paths: dict, checkouts: lv.Checkouts, aov) -> list[tuple]:
+    """The funnel by checkout: per product, and all products over the union of paths (a session counts once) with the products' spend added up."""
+    rows, every = [], dict.fromkeys(SIDES, 0.0)
+    seen: dict[str, str] = {}
+
+    def fallback(path: str) -> str:
+        if path not in seen:
+            seen[path] = session_side(session_starts(funnels, day, path))
+        return seen[path]
+
+    for product in SPEND_PRODUCTS:
+        sides = by_side(paths.get(product, []), checkouts, day, fallback)
+        got = {}
+        for side, mine in sides.items():
+            if product in PRODUCTS:
+                got[side] = counts(funnels, day, product, mine)
+            else:                                   # Vita Belle has no table: only its sessions, to place its spend
+                view = lf._view(mine)
+                got[side] = (funnels.counts(day, day, view, view, link="session")[0], 0, 0, 0)
+        placed = share(spend.get(product, 0.0), {s: c[0] for s, c in got.items()})
+        for side in SIDES:
+            every[side] += placed.get(side, 0.0)
+            if product in PRODUCTS:
+                rows.append((day, product, side, round(placed.get(side, 0.0), 2), *got.get(side, (0, 0, 0, 0)), aov))
+    union = by_side(paths[TOTAL], checkouts, day, fallback)
+    for side in SIDES:
+        got = counts(funnels, day, TOTAL, union[side]) if union.get(side) else (0, 0, 0, 0)
+        rows.append((day, TOTAL, side, round(every[side], 2), *got, aov))
     return rows
 
 
-def write(conn, day: dt.date, rows: list[tuple]) -> None:
+def checkouts_for(conn, day: dt.date) -> lv.Checkouts:
+    rows = conn.execute("SELECT day, path, champ, shopify FROM page_checkout_daily WHERE day BETWEEN %s AND %s", (day - dt.timedelta(days=lv.FILL_DAYS), day + dt.timedelta(days=lv.FILL_DAYS))).fetchall()
+    return lv.Checkouts([dict(zip(("day", "path", "champ", "shopify"), r)) for r in rows])
+
+
+def pull_day(conn, funnels: lf.Funnels, rules, names, day: dt.date) -> dict[str, list[tuple]]:
+    """{table: rows} of one day."""
+    paths = paths_for(conn, rules, names, day)
+    if TOTAL not in paths:
+        raise upstack_api.UpstackError(f"{day}: no landing paths (page_visits_daily is empty for these days)")
+    spend, store = money(funnels.client, day)           # right before the all-pages funnel, so "sessions, other" compares counts of the same moment
+    aov = None if store["aov"] is None else round(store["aov"], 4)
+    rows = []
+    for product in (TOTAL, *PRODUCTS):
+        got = counts(funnels, day, product, paths[product]) if paths.get(product) else (0, 0, 0, 0)
+        rows.append((day, product, round(spend[product], 2), *got, aov))
+    if not rows[0][3]:
+        raise upstack_api.UpstackError(f"{day}: Upstack returned no sessions at all")
+    return {"lp_funnel_daily": rows,
+            "lp_funnel_checkout_daily": split_day(funnels, day, spend, paths, checkouts_for(conn, day), aov),
+            "lp_store_daily": [(day, store["sessions_all"], rows[0][3], store["new_customers"], store["nc_revenue"], round(store["spend"], 2), aov)]}
+
+
+def write(conn, day: dt.date, tables: dict[str, list[tuple]]) -> None:
+    columns = {"lp_funnel_daily": COLUMNS, "lp_funnel_checkout_daily": SPLIT_COLUMNS, "lp_store_daily": STORE_COLUMNS}
     with conn.transaction():
-        conn.execute("DELETE FROM lp_funnel_daily WHERE day = %s", (day,))
-        db.bulk_copy(conn, "lp_funnel_daily", COLUMNS, rows)
+        for table, rows in tables.items():
+            conn.execute(f"DELETE FROM {table} WHERE day = %s", (day,))
+            db.bulk_copy(conn, table, columns[table], rows)
 
 
 def main(argv=None) -> None:
@@ -139,14 +221,18 @@ def main(argv=None) -> None:
         failed, total, day = [], 0, until
         while day >= since:
             try:
-                rows = pull_day(conn, funnels, rules, names, day)
+                # which checkout each page used: observed for the last days every run, for older days only when missing; today takes the days before it
+                recent = day >= today - dt.timedelta(days=RECENT_DAYS)
+                if not a.today and not a.dry_run and (recent or not conn.execute("SELECT 1 FROM page_checkout_daily WHERE day = %s LIMIT 1", (day,)).fetchone()):
+                    lf.pull_checkouts(conn, funnels, rules, day, day)
+                got = pull_day(conn, funnels, rules, names, day)
             except upstack_api.UpstackError as e:
                 failed.append(f"{day}: {e}"[:200])
             else:
                 if not a.dry_run:
-                    write(conn, day, rows)
-                total += len(rows)
-                for r in rows:
+                    write(conn, day, got)
+                total += sum(len(v) for v in got.values())
+                for r in got["lp_funnel_daily"]:
                     db.log(f"[{JOB}] {r[0]} {r[1]:<10} spend={r[2]:.0f} sessions={r[3]} atc={r[4]} checkouts={r[5]} purchases={r[6]} aov={r[7]}")
             day -= dt.timedelta(days=1)
         job.stats = {"since": since.isoformat(), "until": until.isoformat(), "calls": funnels.client.calls, "failed": failed[:5], "dry_run": a.dry_run}

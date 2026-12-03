@@ -34303,6 +34303,165 @@
    "examples": []
   },
   {
+   "name": "public.lp_funnel_checkout_daily",
+   "schema": "public",
+   "relation": "lp_funnel_checkout_daily",
+   "kind": "table",
+   "group": "upstack",
+   "purpose": "The /landing-pages funnel split by the checkout each landing page used.",
+   "grain": "one row per (Pacific day, product, checkout)",
+   "primary_key": [
+    "day",
+    "product",
+    "checkout"
+   ],
+   "foreign_keys": [],
+   "source": "etl/lp_funnel.py (Upstack only); the checkout per page from page_checkout_daily",
+   "refresh": "with lp_funnel_daily",
+   "coverage": "from the first backfill",
+   "caveats": [
+    "sessions, atc, checkouts and purchases do not add across checkouts or products: one person can count in several. spend adds.",
+    "none = pages whose checkout could not be seen, also by session over 7 days (fewer than 3 session-linked checkout starts, or both checkouts)."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "day",
+     "type": "date",
+     "nullable": false,
+     "description": "Pacific day."
+    },
+    {
+     "name": "product",
+     "type": "text",
+     "nullable": false,
+     "description": "all, beef-liver, vita-bull or boneflex."
+    },
+    {
+     "name": "checkout",
+     "type": "text",
+     "nullable": false,
+     "description": "shopify, champ or none."
+    },
+    {
+     "name": "spend",
+     "type": "numeric(14,2)",
+     "nullable": false,
+     "description": "The product's spend of the day times this group's share of its sessions; all: the products' added up (Vita Belle in)."
+    },
+    {
+     "name": "sessions",
+     "type": "integer",
+     "nullable": false,
+     "description": "Sessions that viewed a path of the group."
+    },
+    {
+     "name": "atc",
+     "type": "integer",
+     "nullable": false,
+     "description": "Of them, the ones that added to cart."
+    },
+    {
+     "name": "checkouts",
+     "type": "integer",
+     "nullable": false,
+     "description": "Of them, Shopify checkout starts plus Checkout Champ checkout page views."
+    },
+    {
+     "name": "purchases",
+     "type": "integer",
+     "nullable": false,
+     "description": "New customers who bought within 1 day of viewing a path of the group."
+    },
+    {
+     "name": "aov",
+     "type": "numeric(12,4)",
+     "nullable": true,
+     "description": "Store-wide new-customer order value of the day."
+    },
+    {
+     "name": "loaded_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the row was written."
+    }
+   ],
+   "examples": []
+  },
+  {
+   "name": "public.lp_store_daily",
+   "schema": "public",
+   "relation": "lp_store_daily",
+   "kind": "table",
+   "group": "upstack",
+   "purpose": "All traffic and all new customers of one day, not linked to each other, for the same-day table of /landing-pages.",
+   "grain": "one row per Pacific day",
+   "primary_key": [
+    "day"
+   ],
+   "foreign_keys": [],
+   "source": "etl/lp_funnel.py (Upstack only)",
+   "refresh": "with lp_funnel_daily",
+   "coverage": "from the first backfill",
+   "caveats": [
+    "A new customer counts on the day of the order, whenever they first visited."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "day",
+     "type": "date",
+     "nullable": false,
+     "description": "Pacific day."
+    },
+    {
+     "name": "sessions_all",
+     "type": "integer",
+     "nullable": false,
+     "description": "tracked.sessions."
+    },
+    {
+     "name": "sessions_landing",
+     "type": "integer",
+     "nullable": false,
+     "description": "Sessions that viewed any landing path (the funnel's all-products sessions)."
+    },
+    {
+     "name": "new_customers",
+     "type": "integer",
+     "nullable": false,
+     "description": "orders.new_customers."
+    },
+    {
+     "name": "nc_revenue",
+     "type": "numeric(14,2)",
+     "nullable": false,
+     "description": "orders.new_customer_total_revenue."
+    },
+    {
+     "name": "spend",
+     "type": "numeric(14,2)",
+     "nullable": false,
+     "description": "channel.spend."
+    },
+    {
+     "name": "aov",
+     "type": "numeric(12,4)",
+     "nullable": true,
+     "description": "orders.new_customer_total_aov."
+    },
+    {
+     "name": "loaded_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the row was written."
+    }
+   ],
+   "examples": []
+  },
+  {
    "name": "public.landing_new_orders",
    "schema": "public",
    "relation": "landing_new_orders",
