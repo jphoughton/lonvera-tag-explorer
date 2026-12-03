@@ -6875,7 +6875,8 @@ GROUP BY 1 ORDER BY 1 DESC;
 - **Refresh:** with lp_funnel_daily
 - **Coverage:** from the first backfill
 - **Caveat:** sessions, atc, checkouts and purchases do not add across checkouts or products: one person can count in several. spend adds.
-- **Caveat:** none = pages whose checkout could not be seen, also by session over 7 days (fewer than 3 session-linked checkout starts, or both checkouts).
+- **Caveat:** From 2026-12-01 there are no none rows: unidentified pages count as shopify.
+- **Caveat:** none (before then) = pages whose checkout could not be seen, also by session over 7 days (fewer than 3 session-linked checkout starts, or both checkouts).
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
