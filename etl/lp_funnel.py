@@ -38,6 +38,7 @@ STORE_COLUMNS = ["day", "sessions_all", "sessions_landing", "new_customers", "nc
 SPEND_PRODUCTS = (*PRODUCTS, "vita-belle")          # every product that can be named by spend: their splits add to channel.spend
 SIDES = ("shopify", "champ", "none")                # none: pages whose checkout could not be seen (too few starters, or both)
 SIDE_OF = {"Shopify": "shopify", "CheckoutChamp": "champ"}
+UNNAMED_IS_SHOPIFY = dt.date(2026, 12, 1)           # from this day a page with no checkout identified is Shopify (Josh), and there is no third group
 SESSION_DAYS, SESSION_MIN = 7, 3                    # the session-linked second look at pages still unnamed
 
 
@@ -148,7 +149,12 @@ def split_day(funnels: lf.Funnels, day: dt.date, spend: dict, paths: dict, check
     rows, every = [], dict.fromkeys(SIDES, 0.0)
     seen: dict[str, str] = {}
 
+    decided = day >= UNNAMED_IS_SHOPIFY
+    sides_shown = tuple(s for s in SIDES if not (decided and s == "none"))
+
     def fallback(path: str) -> str:
+        if decided:
+            return "shopify"
         if path not in seen:
             seen[path] = session_side(session_starts(funnels, day, path))
         return seen[path]
@@ -163,12 +169,14 @@ def split_day(funnels: lf.Funnels, day: dt.date, spend: dict, paths: dict, check
                 view = lf._view(mine)
                 got[side] = (funnels.counts(day, day, view, view, link="session")[0], 0, 0, 0)
         placed = share(spend.get(product, 0.0), {s: c[0] for s, c in got.items()})
-        for side in SIDES:
+        if decided and "none" in placed:            # spend with no sessions to place it by
+            placed["shopify"] = placed.get("shopify", 0.0) + placed.pop("none")
+        for side in sides_shown:
             every[side] += placed.get(side, 0.0)
             if product in PRODUCTS:
                 rows.append((day, product, side, round(placed.get(side, 0.0), 2), *got.get(side, (0, 0, 0, 0)), aov))
     union = by_side(paths[TOTAL], checkouts, day, fallback)
-    for side in SIDES:
+    for side in sides_shown:
         got = counts(funnels, day, TOTAL, union[side]) if union.get(side) else (0, 0, 0, 0)
         rows.append((day, TOTAL, side, round(every[side], 2), *got, aov))
     return rows

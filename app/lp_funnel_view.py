@@ -20,7 +20,7 @@ STORE_METRICS = (("sessions_landing", "Sessions, landing pages", "int"), ("sessi
                  ("new_customers", "New customers", "int"), ("nc_revenue", "New-customer revenue", "money"), ("spend", "Spend", "money"),
                  ("nc_per_session", "New customers per session", "rate"), ("aov", "Average order value", "money2"), ("cpa", "CPA", "money2"), ("roas", "ROAS", "roas"))
 STORE_CAPTION = "All traffic and all new customers of the same day, whenever they first visited. Upstack, Pacific days."
-SPLIT_CAPTION = ("A page’s checkout is the one its visitors reached that day, or, if too few did, the one its sessions reached in the last 7 days. Each product’s spend is split over its page groups by their share of sessions. "
+SPLIT_CAPTION = ("A page’s checkout is the one its visitors reached that day. From Dec 1 a page with no checkout identified counts as Shopify; before that, its sessions of the last 7 days are looked at, and it is shown on its own line if still unclear. Each product’s spend is split over its page groups by their share of sessions. "
                  "Sessions and purchases can count in more than one group.")
 CAPTION = ("Upstack, Pacific days. Purchases are new customers. Spend per product shares Google and mixed-product ad sets by each product’s named Meta spend. "
            "ROAS = purchases x the day’s store-wide new-customer order value / spend. On Checkout Champ, add to cart mostly records the checkout page loading.")
@@ -83,7 +83,8 @@ def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: l
         return {k: [v[k] for v in got] for k, _l, _f in metrics}
 
     tables = [{"product": slug, "name": name, "values": values(lambda d: by.get((d, slug)), column, METRICS),
-               "checkouts": [{"checkout": side, "name": label, "values": values(lambda d: sides.get((d, slug, side)), column, METRICS)} for side, label in SIDES]}
+               "checkouts": [{"checkout": side, "name": label, "values": values(lambda d: sides.get((d, slug, side)), column, METRICS)} for side, label in SIDES
+                             if side != "none" or any((d, slug, side) in sides for d in shown)]}
               for slug, name in PRODUCTS]
     as_metrics = lambda m: [{"key": k, "label": l, "format": f} for k, l, f in m]
     loaded = [r["loaded_at"] for r in rows if r.get("loaded_at")]

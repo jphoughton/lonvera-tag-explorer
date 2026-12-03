@@ -34321,7 +34321,8 @@
    "coverage": "from the first backfill",
    "caveats": [
     "sessions, atc, checkouts and purchases do not add across checkouts or products: one person can count in several. spend adds.",
-    "none = pages whose checkout could not be seen, also by session over 7 days (fewer than 3 session-linked checkout starts, or both checkouts)."
+    "From 2026-12-01 there are no none rows: unidentified pages count as shopify.",
+    "none (before then) = pages whose checkout could not be seen, also by session over 7 days (fewer than 3 session-linked checkout starts, or both checkouts)."
    ],
    "like": null,
    "domain": null,
