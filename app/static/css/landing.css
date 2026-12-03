@@ -1,5 +1,5 @@
 /* landing: Landing pages (/landing-pages): routing map, checkout test readout, page table and conversion section. Class names start with ldg- (never ad-: ad blockers hide those). */
-.page[data-level="landing-pages"] { max-width: 1320px; margin: 0 auto; }
+.page[data-level="landing-pages"] { max-width: 1480px; margin: 0 auto; }
 body:has(.page[data-level="landing-pages"]) { background: var(--lv-surface-2); }
 .page[data-level="landing-pages"] .note-line { max-width: 110ch; overflow-wrap: anywhere; }
 .ldg-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgb(15 36 35 / 0.06); padding: 16px 18px; margin-top: 16px; min-width: 0; }
@@ -19,14 +19,14 @@ details.ldg-section { padding: 14px 18px; }
 @media (max-width: 560px) { .ldg-head { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ldg-card { padding: 12px; } .ldg-big { font-size: 22px; } }
 
 /* tables run edge to edge inside their card and scroll inside it */
-.ldg-scroll { overflow-x: auto; max-width: 100%; margin: 0 -18px; }
+.ldg-scroll { overflow-x: auto; margin: 0 -18px; }
 .ldg-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
-.ldg-table th, .ldg-table td { padding: 13px 10px; white-space: nowrap; border-bottom: 1px solid var(--line-soft); background: var(--panel); text-align: left; font-weight: 400; vertical-align: middle; }
+.ldg-table th, .ldg-table td { padding: 13px 8px; white-space: nowrap; border-bottom: 1px solid var(--line-soft); background: var(--panel); text-align: left; font-weight: 400; vertical-align: middle; }
 .ldg-table .num { text-align: right; }
 .ldg-table th:first-child, .ldg-table td:first-child { padding-left: 18px; }
 .ldg-table th:last-child, .ldg-table td:last-child { padding-right: 18px; }
-.ldg-table thead th { background: var(--head-bg); color: var(--head-ink); font-size: 13px; font-weight: 600; border-top: 1px solid var(--line-soft); border-bottom-color: var(--line); padding-top: 10px; padding-bottom: 10px; }
-.ldg-table .labelcol { position: sticky; left: 0; z-index: 1; width: 100%; }
+.ldg-table thead th { white-space: normal; vertical-align: bottom; background: var(--head-bg); color: var(--head-ink); font-size: 13px; font-weight: 600; border-top: 1px solid var(--line-soft); border-bottom-color: var(--line); padding-top: 10px; padding-bottom: 10px; }
+.ldg-table .labelcol { position: sticky; left: 0; z-index: 1; width: 100%; min-width: 190px; white-space: normal; overflow-wrap: anywhere; }
 .ldg-table tbody tr:last-child > * { border-bottom: 0; }
 .ldg-table tr[data-level="product"] > th { font-weight: 600; }
 .ldg-table tr.ldg-l1 > * { background: var(--lv-hover); }
@@ -51,11 +51,11 @@ details.ldg-section { padding: 14px 18px; }
 .ldg-proj tr.ldg-l1 .labelcol { padding-left: 32px; }
 
 /* checkout test */
-.ldg-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 0 16px; }
+.ldg-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr)); gap: 0 16px; }
 .ldg-map > * { min-width: 0; }
 .ldg-map .ldg-title { margin-bottom: 4px; }
 .ldg-verdict { font-size: 14px; font-weight: 600; color: var(--muted); margin: 0 0 12px; }
-.ldg-arms .labelcol { width: auto; }
+.ldg-arms .labelcol { width: auto; min-width: 118px; white-space: nowrap; overflow-wrap: normal; }
 .ldg-arms th, .ldg-arms td { padding-left: 7px; padding-right: 7px; }
 .ldg-bars { margin: 0 0 14px; }
 .ldg-bars-name { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
@@ -71,4 +71,4 @@ details.ldg-section { padding: 14px 18px; }
 .ldg-dest-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .ldg-dest-line a { overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 560px) { .ldg-scroll { margin: 0 -12px; } .ldg-table .labelcol { white-space: normal; min-width: 150px; max-width: 170px; overflow-wrap: anywhere; } .ldg-table th:first-child, .ldg-table td:first-child { padding-left: 12px; }
-  .ldg-table tr.ldg-l1 .labelcol { padding-left: 24px; } .ldg-table tr.ldg-l2 .labelcol { padding-left: 36px; } .ldg-daily .labelcol { min-width: 146px; max-width: none; white-space: nowrap; } .ldg-arms .labelcol { min-width: 0; } }
+  .ldg-table tr.ldg-l1 .labelcol { padding-left: 24px; } .ldg-table tr.ldg-l2 .labelcol { padding-left: 36px; } .ldg-daily .labelcol { min-width: 146px; max-width: none; white-space: nowrap; } .ldg-arms .labelcol { min-width: 112px; } }
