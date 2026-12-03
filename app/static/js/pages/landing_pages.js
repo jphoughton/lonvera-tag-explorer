@@ -42,9 +42,9 @@ function todayControl(p, mode, loaded) {
 const card = (title, d, metrics, values, testid, groups, note) => h('section', { class: 'ldg-card' }, h('h3', { class: 'ldg-title' }, title),
   metricTable(d, metrics, values, testid, groups), note ? h('div', { class: 'ldg-caption' }, note) : null);
 
-function section(name, d, cards) {
+function section(name, d, cards, min = 300) {
   // a card is as wide as its columns need, so as many sit side by side as the screen holds
-  return h('div', { class: 'ldg-block' }, h('h2', { class: 'ldg-head' }, name), h('div', { class: 'ldg-grid', style: `--ldg-col: ${Math.max(300, 165 + d.columns.length * 62)}px` }, cards));
+  return h('div', { class: 'ldg-block' }, h('h2', { class: 'ldg-head' }, name), h('div', { class: 'ldg-grid', style: `--ldg-col: ${Math.max(min, 165 + d.columns.length * 62)}px` }, cards));
 }
 
 function funnels(all, p) {
@@ -55,7 +55,7 @@ function funnels(all, p) {
   const short = d.days_held < d.days_in_range && mode !== 'only' ? ` Total covers the ${d.days_held} of ${d.days_in_range} days loaded.` : '';
   if (!d.columns.length) return [todayControl(p, mode, loaded), h('section', { class: 'ldg-card', 'data-testid': 'landing-empty' }, 'No figures for today yet.')];
   return [todayControl(p, mode, loaded),
-    section('All traffic, same day', d, card('Store', d, d.store.metrics, d.store.values, 'landing-store', STORE_START, d.store.caption)),
+    section('All traffic, same day', d, card('Store', d, d.store.metrics, d.store.values, 'landing-store', STORE_START, d.store.caption), 420),
     d.tables.map((t) => section(t.name, d, [t.checkouts.map((c) => card(c.name, d, d.metrics, c.values, `landing-funnel-${t.product}-${c.checkout}`, GROUP_START)),
       card('Both checkouts', d, d.metrics, t.values, `landing-funnel-${t.product}`, GROUP_START)])),
     h('div', { class: 'ldg-caption', 'data-testid': 'landing-caption' }, `${d.caption} ${d.split_caption}${short}`)];
