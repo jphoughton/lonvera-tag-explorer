@@ -33996,6 +33996,54 @@
    "examples": []
   },
   {
+   "name": "public.checkout_starts_daily",
+   "schema": "public",
+   "relation": "checkout_starts_daily",
+   "kind": "table",
+   "group": "upstack",
+   "purpose": "People who started checkout per day on each checkout, for the Over time table of the Landing pages view.",
+   "grain": "one row per Pacific day",
+   "primary_key": [
+    "day"
+   ],
+   "foreign_keys": [],
+   "source": "etl/landing_funnel.py: Upstack /api/query-funnel, one day per request",
+   "refresh": "nightly on the etl service, trailing 14 days replaced; --backfill loads 120 days",
+   "coverage": "from the first backfill",
+   "caveats": [
+    "New and returning people; someone who started on two days counts on both."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "day",
+     "type": "date",
+     "nullable": false,
+     "description": "Pacific day."
+    },
+    {
+     "name": "shopify",
+     "type": "integer",
+     "nullable": false,
+     "description": "People who started a Shopify checkout (initiate_checkout on lonvera.com)."
+    },
+    {
+     "name": "champ",
+     "type": "integer",
+     "nullable": false,
+     "description": "People who viewed a Checkout Champ checkout address (any product or variant)."
+    },
+    {
+     "name": "loaded_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the row was written."
+    }
+   ],
+   "examples": []
+  },
+  {
    "name": "public.landing_funnel",
    "schema": "public",
    "relation": "landing_funnel",

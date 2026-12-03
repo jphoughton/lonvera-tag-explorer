@@ -97,8 +97,9 @@ function pages(d) {
   { 'data-testid': 'landing-pages' });
 }
 
-const DAILY = [['visitors', 'Visits', int], ['atc', 'Add to cart', int], ['orders', 'New orders', int], ['atc_rate', 'Add-to-cart rate', rate], ['cvr', 'Conversion rate', rate],
-  ['revenue', 'New revenue', money], ['spend', 'Spend', money], ['cost_per_visitor', 'Cost per visitor', money2], ['cpa', 'CPA', money2]];
+const DAILY = [['visitors', 'Visits', int], ['atc', 'Add to cart', int], ['checkout_started', 'Checkout started', int], ['orders', 'New orders', int], ['atc_rate', 'Add-to-cart rate', rate],
+  ['start_rate', 'Checkout-start rate', rate], ['cvr', 'Conversion rate', rate], ['revenue', 'New revenue', money], ['spend', 'Spend', money], ['cost_per_visitor', 'Cost per visitor', money2],
+  ['cost_per_atc', 'Cost per add to cart', money2], ['cost_per_start', 'Cost per checkout start', money2], ['cpa', 'CPA', money2], ['roas', 'ROAS', times]];
 const GROUP_START = new Set(['atc_rate', 'revenue']);                       // a heavier rule above the rates and above the money
 
 const GRAINS = [['day', 'Day', 'daily'], ['week', 'Week', 'weekly'], ['month', 'Month', 'monthly']];
@@ -121,7 +122,7 @@ function daily(d) {
       title(x), x.partial ? h('span', { class: 'ldg-partial' }, `Partial: ${fmt.day(x.from)} to ${fmt.day(x.to)}`) : null)))),
     h('tbody', null, rows.map(([k, name, f]) => h('tr', { 'data-k': k, class: GROUP_START.has(k) ? 'ldg-group' : null }, h('th', { class: 'labelcol', scope: 'row' }, name),
       periods.map((x) => h('td', { class: 'num' }, f(x[k]) || DASH))))));
-    caption.textContent = `New customers only. Rates are per landing page visit.${grain === 'week' ? ' Weeks run Monday to Sunday.' : ''}`;
+    caption.textContent = `Orders, revenue, CPA and ROAS are new customers only. Rates are per landing page visit. Checkout started is people on either checkout, new or returning. Add to cart is not tracked on every page.${grain === 'week' ? ' Weeks run Monday to Sunday.' : ''}`;
     newest();
   }
   draw();
