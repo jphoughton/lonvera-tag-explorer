@@ -34379,7 +34379,7 @@
      "name": "aov",
      "type": "numeric(12,4)",
      "nullable": true,
-     "description": "Store-wide new-customer order value of the day."
+     "description": "New-customer order value of the day for this checkout, all products (order source web = shopify, else champ); store-wide when that checkout had none."
     },
     {
      "name": "loaded_at",

@@ -113,7 +113,7 @@ def register(app, deps):
                 today = hi + dt.timedelta(days=1)
                 rows += [{**r, "day": today} for r in rows if r["day"] == hi]
                 split += [{**r, "day": today} for r in split if r["day"] == hi]
-            return jsonify({**F.payload(rows, lo, hi, today, split, store), "window": w.info(meta)})
+            return jsonify({**F.payload(rows, lo, hi, today, split, store, request.args.get("group") or "day"), "window": w.info(meta)})
         except q.ApiError as e:
             raise Bad(e.message)
 

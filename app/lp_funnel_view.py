@@ -14,7 +14,7 @@ PRODUCTS = (("all", "All products"), ("beef-liver", "Beef Liver"), ("vita-bull",
 METRICS = (("spend", "Spend", "money"), ("sessions", "Sessions", "int"), ("cost_per_session", "Cost per session", "money2"), ("atc", "Add to carts", "int"),
            ("atc_rate", "Add to cart rate", "rate"), ("cost_per_atc", "Cost per add to cart", "money2"), ("checkouts", "Checkout starts", "int"),
            ("session_to_checkout", "Session to checkout", "rate"), ("atc_to_checkout", "Add to cart to checkout", "rate"), ("purchases", "Purchases", "int"),
-           ("checkout_to_purchase", "Checkout to purchase", "rate"), ("session_to_purchase", "Session to purchase", "rate"), ("cpa", "CPA", "money2"), ("roas", "ROAS", "roas"))
+           ("checkout_to_purchase", "Checkout to purchase", "rate"), ("session_to_purchase", "Session to purchase", "rate"), ("aov", "Average order value", "money2"), ("cpa", "CPA", "money2"), ("roas", "ROAS", "roas"))
 SIDES = (("shopify", "Shopify"), ("champ", "Checkout Champ"), ("none", "No checkout identified"))
 STORE_METRICS = (("spend", "Spend", "money"),
                  ("sessions_landing", "Sessions, landing pages", "int"), ("sessions_other", "Sessions, other", "int"), ("sessions_all", "Sessions, all", "int"),
@@ -22,7 +22,8 @@ STORE_METRICS = (("spend", "Spend", "money"),
                  ("new_customers", "New customers", "int"), ("nc_revenue", "New-customer revenue", "money"),
                  ("nc_per_session", "New customers per session", "rate"), ("aov", "Average order value", "money2"), ("cpa", "CPA", "money2"), ("roas", "ROAS", "roas"))
 STORE_CAPTION = "All traffic and all new customers of the same day, whenever they first visited. Upstack, Pacific days."
-SPLIT_CAPTION = ("A page’s checkout is the one its visitors reached that day. From Dec 1 a page with no checkout identified counts as Shopify; before that, its sessions of the last 7 days are looked at, and it is shown on its own line if still unclear. Each product’s spend is split over its page groups by their share of sessions. "
+SPLIT_CAPTION = ("In the Shopify and Checkout Champ tables, average order value and ROAS use that checkout’s new-customer order value of the day across all products; elsewhere the store-wide one. "
+                 "A page’s checkout is the one its visitors reached that day. From Dec 1 a page with no checkout identified counts as Shopify; before that, its sessions of the last 7 days are looked at, and it is shown on its own line if still unclear. Each product’s spend is split over its page groups by their share of sessions. "
                  "Sessions and purchases can count in more than one group.")
 CAPTION = ("Upstack, Pacific days. Purchases are new customers. Spend per product shares Google and mixed-product ad sets by each product’s named Meta spend. "
            "ROAS = purchases x the day’s store-wide new-customer order value / spend. On Checkout Champ, add to cart mostly records the checkout page loading.")
@@ -43,7 +44,7 @@ def column(rows: list[dict]) -> dict:
             "atc": int(s["atc"]), "atc_rate": _div(s["atc"], s["sessions"], 4), "cost_per_atc": _div(s["spend"] or None, s["atc"], 2),
             "checkouts": int(s["checkouts"]), "session_to_checkout": _div(s["checkouts"], s["sessions"], 4), "atc_to_checkout": _div(s["checkouts"], s["atc"], 4),
             "purchases": int(s["purchases"]), "checkout_to_purchase": _div(s["purchases"], s["checkouts"], 4), "session_to_purchase": _div(s["purchases"], s["sessions"], 4),
-            "cpa": _div(s["spend"] or None, s["purchases"], 2), "roas": _div(revenue, s["spend"], 2)}
+            "aov": _div(revenue or None, s["purchases"], 2), "cpa": _div(s["spend"] or None, s["purchases"], 2), "roas": _div(revenue, s["spend"], 2)}
 
 
 def store_column(rows: list[dict]) -> dict:
@@ -64,7 +65,28 @@ def rows_between(conn, lo: dt.date, hi: dt.date) -> tuple[list[dict], list[dict]
             got("SELECT day, sessions_all, sessions_landing, new_customers, nc_revenue, spend FROM lp_store_daily WHERE day BETWEEN %s AND %s"))
 
 
-def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: list[dict] = (), store: list[dict] = ()) -> dict:
+GROUPS = ("day", "week", "month")
+
+
+def periods(days: list[dt.date], group: str, held: set) -> list[tuple[dict, list[dt.date]]]:
+    """[(column, its days)]: single days, Monday weeks or calendar months. A week or month with days outside the range or not loaded says how many it holds."""
+    out: dict[dt.date, list[dt.date]] = {}
+    for d in days:
+        start = d if group == "day" else d - dt.timedelta(days=d.weekday()) if group == "week" else d.replace(day=1)
+        out.setdefault(start, []).append(d)
+    cols = []
+    for start, mine in out.items():
+        col = {"key": start.isoformat(), "partial": False}
+        if group != "day":
+            full = 7 if group == "week" else ((start + dt.timedelta(days=32)).replace(day=1) - start).days
+            n = sum(d in held for d in mine)
+            name = f"Wk {start:%b} {start.day}" if group == "week" else f"{start:%b %Y}"
+            col["label"] = name if n == full else f"{name} ({n}d)"
+        cols.append((col, mine))
+    return cols
+
+
+def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: list[dict] = (), store: list[dict] = (), group: str = "day") -> dict:
     """Columns are the days of [lo, hi] from the first one held, then today so far (`today` given only when the window runs to the latest day; it is not in the total)."""
     by = {(r["day"], r["product"]): r for r in rows}
     sides = {(r["day"], r["product"], r["checkout"]): r for r in split}
@@ -72,7 +94,8 @@ def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: l
     held = sorted({r["day"] for r in rows if lo <= r["day"] <= hi})
     days = [held[0] + dt.timedelta(days=i) for i in range((hi - held[0]).days + 1)] if held else []
     partial = today if today > hi and (today, "all") in by else None
-    columns = [{"key": d.isoformat(), "partial": False} for d in days]
+    spans = periods(days, group, set(held))
+    columns = [c for c, _ in spans]
     if partial:
         columns.append({"key": partial.isoformat(), "partial": True})
     if columns:
@@ -80,7 +103,8 @@ def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: l
     shown = days + ([partial] if partial else [])
 
     def values(row_of, make, metrics) -> dict:
-        got = [make([row_of(d)] if row_of(d) else []) for d in shown]
+        spans_and_today = [mine for _c, mine in spans] + ([[partial]] if partial else [])
+        got = [make([row_of(d) for d in mine if row_of(d)]) for mine in spans_and_today]
         if columns:
             got.append(make([row_of(d) for d in held if row_of(d)]))
         return {k: [v[k] for v in got] for k, _l, _f in metrics}
@@ -91,14 +115,14 @@ def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: l
               for slug, name in PRODUCTS]
     as_metrics = lambda m: [{"key": k, "label": l, "format": f} for k, l, f in m]
     loaded = [r["loaded_at"] for r in rows if r.get("loaded_at")]
-    return {"view": "landing-pages", "range": {"from": lo.isoformat(), "to": hi.isoformat()}, "columns": columns, "metrics": as_metrics(METRICS), "tables": tables,
+    return {"view": "landing-pages", "group": group, "range": {"from": lo.isoformat(), "to": hi.isoformat()}, "columns": columns, "metrics": as_metrics(METRICS), "tables": tables,
             "store": {"metrics": as_metrics(STORE_METRICS), "values": values(totals.get, store_column, STORE_METRICS), "caption": STORE_CAPTION},
             "split_caption": SPLIT_CAPTION, "days_held": len(held), "days_in_range": (hi - lo).days + 1, "loaded_at": max(loaded).isoformat() if loaded else None, "caption": CAPTION}
 
 
-def build(conn, w: q.WindowSpec, meta: q.DataMeta, today: dt.date | None = None) -> dict:
+def build(conn, w: q.WindowSpec, meta: q.DataMeta, today: dt.date | None = None, group: str | None = None) -> dict:
     lo, hi = w.span(meta)
     today = today or dt.datetime.now(PT).date()
     latest = hi >= meta.data_through
     rows, split, store = rows_between(conn, lo, max(hi, today) if latest else hi)
-    return {**payload(rows, lo, hi, today if latest else hi, split, store), "window": w.info(meta)}
+    return {**payload(rows, lo, hi, today if latest else hi, split, store, group if group in GROUPS else "day"), "window": w.info(meta)}

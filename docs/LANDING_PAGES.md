@@ -85,7 +85,12 @@ Rows: Spend, Sessions, Cost per session, Add to carts, Add to cart rate (ATC / s
 ## By checkout and same day (migration 304)
 
 * **By checkout** (`lp_funnel_checkout_daily`): each funnel table is repeated for Shopify, Checkout Champ and No checkout identified. A page's checkout is `landing_view.Checkouts(page_checkout_daily).over(path, day, day)` (5 or more starters, 70% on one side, else filled from a named day within 7). A product's daily spend is split over its page groups by share of sessions; all products = the union of paths, spend = the products' added up. **From Dec 1 2026 a page with no checkout identified counts as Shopify and there is no third group** (Josh’s read, not verified from the pages). Before Dec 1, a page still unnamed is looked at again by session: its checkout starts within the same session over the last 7 days (3 or more, 70% on one side). Pages that send very few people to any checkout, or both, stay in the third group.
+* **Order value by checkout**: Upstack can filter new-customer order value by order source (web = Shopify checkout), not by product within it, so every product’s Shopify (or Checkout Champ) table carries the same value, and its ROAS uses it. "Both" tables use the store-wide value.
 * **All traffic, same day** (`lp_store_daily`): spend; landing, other and all sessions; cost per landing page session and per session; new customers, their revenue, new customers per session, order value, CPA, ROAS. Orders are not linked to sessions.
+
+## Columns
+
+`?group=day|week|month` (the Days / Weeks / Months control): Monday weeks or calendar months, counts summed and ratios taken from the sums; a short one shows its day count. Today stays its own column.
 
 ## Runs
 
