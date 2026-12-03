@@ -33835,6 +33835,153 @@
    "examples": []
   },
   {
+   "name": "public.page_visits_daily",
+   "schema": "public",
+   "relation": "page_visits_daily",
+   "kind": "table",
+   "group": "upstack",
+   "purpose": "Visits and add-to-cart visits per website page per day, for the Landing pages view (new customer conversion rate by page).",
+   "grain": "one row per (Pacific day, page path)",
+   "primary_key": [
+    "day",
+    "path"
+   ],
+   "foreign_keys": [],
+   "source": "etl/page_visits.py: Upstack /api/query, distinct sessions by path for the page_view and add_to_cart events",
+   "refresh": "nightly on the etl service, trailing 14 days replaced; python -m etl.page_visits --days 120 backfills",
+   "coverage": "from the first backfill (up to 120 days back)",
+   "caveats": [
+    "Both lonvera.com and shop.lonvera.com report paths without a website name. A session that viewed two pages counts once on each, so do not add pages together to count sessions.",
+    "Checkout, order, account and cart addresses are not stored."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "day",
+     "type": "date",
+     "nullable": false,
+     "description": "Pacific day."
+    },
+    {
+     "name": "path",
+     "type": "text",
+     "nullable": false,
+     "description": "Page path, lower case, without query string."
+    },
+    {
+     "name": "visits",
+     "type": "integer",
+     "nullable": false,
+     "description": "Distinct sessions that viewed the page."
+    },
+    {
+     "name": "atc_visits",
+     "type": "integer",
+     "nullable": false,
+     "description": "Distinct sessions that added to cart on the page."
+    },
+    {
+     "name": "loaded_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the row was written."
+    }
+   ],
+   "examples": []
+  },
+  {
+   "name": "public.landing_new_orders",
+   "schema": "public",
+   "relation": "landing_new_orders",
+   "kind": "table",
+   "group": "orders",
+   "purpose": "One row per new customer's first Shopify order with what ties it to a landing page, for the Landing pages view. No customer data.",
+   "grain": "one row per order (order_id is the primary key); only a customer's first order ever",
+   "primary_key": [
+    "order_id"
+   ],
+   "foreign_keys": [],
+   "source": "etl/landing_orders.py: ExpandFi warehouse, merchant 1452, table shopify_orders (read-only)",
+   "refresh": "nightly on the feeds service, trailing 14 Pacific days replaced; python -m etl.landing_orders --days 120 backfills",
+   "coverage": "from the first backfill (up to 120 days back)",
+   "caveats": [
+    "Online store orders and Checkout Champ orders only; cancelled, test, zero-value, sample, replacement and rebill orders are left out, and returning customers are not here.",
+    "Checkout Champ orders carry no landing page: landing_path is empty for them and utm_content / utm_term name the ad."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "nullable": false,
+     "description": "Shopify order id."
+    },
+    {
+     "name": "processed_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the order was placed (timestamptz)."
+    },
+    {
+     "name": "order_date",
+     "type": "date",
+     "nullable": false,
+     "description": "Pacific day of processed_at."
+    },
+    {
+     "name": "checkout",
+     "type": "text",
+     "nullable": false,
+     "description": "Shopify (online store) or CheckoutChamp."
+    },
+    {
+     "name": "product",
+     "type": "text",
+     "nullable": true,
+     "description": "Product of the largest line (VitaBull, BeefLiver, Boneflex, VitaBelle); NULL when no line is one of them."
+    },
+    {
+     "name": "total_price",
+     "type": "numeric(12,2)",
+     "nullable": false,
+     "description": "Order total, dollars: tax and shipping in, before refunds."
+    },
+    {
+     "name": "landing_path",
+     "type": "text",
+     "nullable": true,
+     "description": "Path of the first page of the visit (online store orders); NULL when not recorded."
+    },
+    {
+     "name": "redirect_tag",
+     "type": "text",
+     "nullable": true,
+     "description": "The lvr tag the shop.lonvera.com redirect put on the landing address; NULL when none."
+    },
+    {
+     "name": "utm_content",
+     "type": "text",
+     "nullable": true,
+     "description": "utm_content note attribute, kept only for Meta sources or numeric ad ids; else NULL."
+    },
+    {
+     "name": "utm_term",
+     "type": "text",
+     "nullable": true,
+     "description": "utm_term note attribute, same rule."
+    },
+    {
+     "name": "loaded_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the row was written."
+    }
+   ],
+   "examples": []
+  },
+  {
    "name": "public.brain_keys",
    "schema": "public",
    "relation": "brain_keys",

@@ -1,0 +1,34 @@
+/* landing: Landing pages (/landing-pages): routing map, checkout test readout, page table and conversion section. Class names start with ldg- (never ad-: ad blockers hide those). */
+.ldg-section { margin-top: 18px; }
+.ldg-section > h2 { font-size: 15px; margin: 0 0 4px; font-weight: 650; }
+.ldg-section h3 { font-size: 13.5px; margin: 12px 0 4px; font-weight: 650; }
+.ldg-section .note-line, .page[data-level="landing-pages"] .note-line { max-width: 110ch; overflow-wrap: anywhere; }
+.ldg-error { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+.ldg-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin-top: 6px; }
+.ldg-map > * { min-width: 0; }
+.ldg-entry { font-weight: 650; overflow-wrap: anywhere; }
+.ldg-dest { border-top: 1px solid var(--line-soft); padding: 6px 0 2px; margin-top: 6px; }
+.ldg-dest-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ldg-dest a { overflow-wrap: anywhere; }
+.ldg-share { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 46px; }
+.ldg-bar { height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; margin-top: 4px; }
+.ldg-bar span { display: block; height: 100%; }
+.ldg-champ { background: var(--scaling-bg); color: var(--scaling); }
+.ldg-shop { background: var(--testing-bg); color: var(--testing); }
+.ldg-bar .ldg-champ { background: var(--scaling); }
+.ldg-bar .ldg-shop { background: var(--testing); }
+.ldg-product { margin-top: 10px; }
+.ldg-verdict { font-size: 14px; font-weight: 700; margin: 8px 0 2px; }
+.ldg-stats p { margin: 3px 0; max-width: 110ch; overflow-wrap: anywhere; }
+.ldg-stats { font-size: 12.5px; }
+.ldg-spend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; }
+.ldg-spend input { width: 120px; }
+.ldg-two { white-space: nowrap; }
+.ldg-prev { display: block; color: var(--muted); font-size: 12px; }
+.ldg-why { color: var(--muted); font-size: 12px; white-space: normal; min-width: 180px; max-width: 320px; }
+.ldg-indent { padding-left: 14px; display: inline-block; }
+.ldg-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; margin-top: 8px; }
+.ldg-charts > * { min-width: 0; }
+.ldg-charts h4 { margin: 0 0 4px; font-size: 12.5px; }
+.ldg-chart { position: relative; height: 200px; }
+details.ldg-more { margin: 6px 0; font-size: 12.5px; }
