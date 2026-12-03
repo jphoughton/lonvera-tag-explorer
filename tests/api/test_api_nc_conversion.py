@@ -30,6 +30,19 @@ def test_coverage_flags_a_drop():
     assert got[3]["gap"] == -40 and got[4]["share"] is None
 
 
+def test_shared_checkout_address_blanks_the_september_product_rows(client, pg):
+    pg.execute("DELETE FROM nc_funnel_values")
+    pg.execute("INSERT INTO nc_funnel_values (grain, period_start, data_to, product, checkout, source, step, value) VALUES "
+               "('month', '2026-09-01', '2026-09-30', 'beef-liver', 'champ', 'upstack', 'reached', 50)")
+    pg.commit()
+    try:
+        d = client.get("/api/nc-conversion?grain=month&product=beef-liver").get_json()
+        assert d["columns"][0]["from"] == "2026-09-01" and d["columns"][0]["cells"]["reached_champ"]["v"] is None
+    finally:
+        pg.execute("DELETE FROM nc_funnel_values")
+        pg.commit()
+
+
 def test_endpoint(client, pg):
     day = D(2026, 11, 30)
     pg.execute("DELETE FROM nc_funnel_values")
