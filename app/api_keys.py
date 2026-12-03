@@ -52,6 +52,8 @@ PARTNER_READ_BLOCKED = frozenset({
     "/api/no-attribution/products",
     # the funnel carries actual new-customer revenue and spend by month (finance facts)
     "/api/funnel",
+    # state of the "Pull latest now" button: for the signed-in page only
+    "/api/landing-pages/refresh",
     # our own pages by orders, revenue, order value, spend and return (finance facts, like the funnel), and the checkout split
     "/api/landing-pages/routing", "/api/landing-pages/summary", "/api/landing-pages/test",
     # Amazon (fees, settlement, profit, ads cost), email and SMS revenue

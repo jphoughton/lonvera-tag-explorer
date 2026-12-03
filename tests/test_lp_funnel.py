@@ -86,3 +86,15 @@ def test_weeks_and_months_sum_their_days_and_say_when_short():
     assert [c.get("label") for c in got["columns"]] == ["Nov 2026 (1d)", "Dec 2026 (2d)", None]
     spend = got["tables"][0]["values"]["spend"]
     assert spend[1] == 2 * spend[0] and spend[2] == 3 * spend[0]
+
+
+def test_pull_button_does_not_start_twice_or_without_upstack(monkeypatch):
+    from app import lp_refresh as R
+    started = []
+    monkeypatch.setattr(R.threading, "Thread", lambda **kw: type("T", (), {"start": lambda self: started.append(kw["name"])})())
+    config = {"UPSTACK_API_KEY": "k", "UPSTACK_PIXEL_ID": "p", "DATABASE_URL": "x"}
+    for state, n in (({"running": True, "finished_at": None, "error": None}, 0), ({"running": False, "finished_at": None, "error": None}, 1)):
+        monkeypatch.setattr(R, "status", lambda conn, s=state: s)
+        R.start(None, config)
+        assert len(started) == n
+    assert "not configured" in R.start(None, {})["error"] and len(started) == 1

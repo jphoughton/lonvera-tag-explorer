@@ -7,7 +7,7 @@ import re
 from flask import Blueprint, Response, current_app, g, jsonify, request, send_file
 from werkzeug.datastructures import MultiDict
 
-from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, nc_conversion as ncv, landing_view as lpv, lp_funnel_view as lpf, landing_test as lpt, live as lv, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, funnel as fnl, queries as q, scale_views as sv, trends as trn
+from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, nc_conversion as ncv, landing_view as lpv, lp_funnel_view as lpf, lp_refresh as lprefresh, landing_test as lpt, live as lv, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, funnel as fnl, queries as q, scale_views as sv, trends as trn
 
 bp = Blueprint("api", __name__)
 
@@ -547,6 +547,21 @@ def landing_pages_summary():
     return jsonify(lpf.build(conn, w, meta, group=request.args.get("group")))
 
 
+@bp.get("/api/landing-pages/refresh")
+def landing_pages_refresh_status():
+    """Is a pull of today running, and when did the last good one finish (app/lp_refresh.py)."""
+    return jsonify(lprefresh.status(db.get_conn()))
+
+
+@bp.post("/api/landing-pages/refresh")
+def landing_pages_refresh():
+    """The "Pull latest now" button: start one pull of today from Upstack in the background (one at a time, not within 3 minutes of the last). Same-origin only."""
+    blocked = _views_write_guard("_lp_refresh_limiter", "LP_REFRESH_PER_MIN", 6)
+    if blocked is not None:
+        return blocked
+    return jsonify(lprefresh.start(db.get_conn(), current_app.config)), 202
+
+
 @bp.get("/api/landing-pages/routing")
 def landing_pages_routing():
     """Landing pages view, routing map: where each ad link sends new visitors, read from the redirect service (shop.lonvera.com/__routes). status is 'unavailable' when it does not answer."""
@@ -649,6 +664,7 @@ def priorities_csv():
 
 
 _view_limiter = None
+_lp_refresh_limiter = None
 
 
 def _views_write_guard(limiter_name: str = "_view_limiter", per_min_key: str = "PRIORITIES_VIEWS_PER_MIN", default: int = 30):

@@ -113,11 +113,13 @@ def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: l
                "checkouts": [{"checkout": side, "name": label, "values": values(lambda d: sides.get((d, slug, side)), column, METRICS)} for side, label in SIDES
                              if side != "none" or any((d, slug, side) in sides for d in shown)]}
               for slug, name in PRODUCTS]
+    stamps = [r["loaded_at"] for r in rows if r["day"] == partial and r.get("loaded_at")]
     as_metrics = lambda m: [{"key": k, "label": l, "format": f} for k, l, f in m]
     loaded = [r["loaded_at"] for r in rows if r.get("loaded_at")]
     return {"view": "landing-pages", "group": group, "range": {"from": lo.isoformat(), "to": hi.isoformat()}, "columns": columns, "metrics": as_metrics(METRICS), "tables": tables,
             "store": {"metrics": as_metrics(STORE_METRICS), "values": values(totals.get, store_column, STORE_METRICS), "caption": STORE_CAPTION},
-            "split_caption": SPLIT_CAPTION, "days_held": len(held), "days_in_range": (hi - lo).days + 1, "loaded_at": max(loaded).isoformat() if loaded else None, "caption": CAPTION}
+            "split_caption": SPLIT_CAPTION, "days_held": len(held), "days_in_range": (hi - lo).days + 1, "loaded_at": max(loaded).isoformat() if loaded else None,
+            "today_as_of": max(stamps).isoformat() if stamps else None, "caption": CAPTION}
 
 
 def build(conn, w: q.WindowSpec, meta: q.DataMeta, today: dt.date | None = None, group: str | None = None) -> dict:

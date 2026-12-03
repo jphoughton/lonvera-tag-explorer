@@ -1362,6 +1362,28 @@
    "summary": "One landing page: the full stored copy of its current version, the list of versions, and its top ads (window=7|30, top=<1..25>)."
   },
   {
+   "rule": "/api/landing-pages/refresh",
+   "methods": [
+    "GET"
+   ],
+   "kind": "api",
+   "endpoint": "api.landing_pages_refresh_status",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "Is a pull of today running, and when did the last good one finish (app/lp_refresh.py)."
+  },
+  {
+   "rule": "/api/landing-pages/refresh",
+   "methods": [
+    "POST"
+   ],
+   "kind": "api",
+   "endpoint": "api.landing_pages_refresh",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "The \"Pull latest now\" button: start one pull of today from Upstack in the background (one at a time, not within 3 minutes of the last). Same-origin only."
+  },
+  {
    "rule": "/api/landing-pages/routing",
    "methods": [
     "GET"
