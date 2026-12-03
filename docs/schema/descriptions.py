@@ -4372,12 +4372,14 @@ rel("public.page_checkout_daily", group="upstack", kind="table",
     cols={"day": "Pacific day.", "path": "Page path.", "champ": "People who went on to a Checkout Champ checkout address.", "shopify": "People who went on to start a Shopify checkout."})
 
 rel("public.nc_funnel_values", group="upstack", kind="table",
-    purpose="Counts for the NC conversion page (/nc-conversion): funnel steps per period, product, checkout and source.",
-    grain="one row per (grain, period start, product, checkout, source, step)", source="etl/nc_funnel.py (Upstack); etl/nc_funnel_load.py (Checkout Champ and Shopify sessions, loaded by hand)",
-    refresh="Upstack nightly; the other two only when loaded by hand", coverage="from 2026-09; see docs/NC_CONVERSION.md",
-    caveats=["People counts do not add across days or sources: never SUM across grains or sources (purchase day rows are orders and do add).", "Checkout Champ days are Eastern; the rest Pacific."],
+    purpose="Counts for the NC conversion page (/nc-conversion): Upstack funnel counts per period, product and checkout.",
+    grain="one row per (grain, period start, product, checkout, source, step)", source="etl/nc_funnel.py (Upstack)",
+    refresh="nightly on the etl service; today's day rows hourly on the live service", coverage="from 2026-09; see docs/NC_CONVERSION.md",
+    caveats=["People counts do not add across days: never SUM them across grains or days (purchase, spend_cents and clicks day rows do add).",
+             "Rows with source champ or shopify are an old hand load that nothing reads: do not use them."],
     cols={"grain": "day, week (Monday) or month.", "period_start": "First day of the period.", "data_to": "Last day the value covers.", "product": "all, beef-liver, vita-bull or boneflex.",
-          "checkout": "all, champ or shopify.", "source": "upstack, champ or shopify.", "step": "Funnel step key.", "value": "People, customers or orders.", "loaded_at": "When the row was written."})
+          "checkout": "all, champ or shopify.", "source": "upstack (the only one read).", "step": "visitors, reached, shipping, payment, purchase, purchase_tied, spend_cents or clicks.",
+          "value": "People, orders, cents or clicks, by step.", "loaded_at": "When the row was written."})
 
 rel("public.checkout_starts_daily", group="upstack", kind="table",
     purpose="People who started checkout per day on each checkout, for the Over time table of the Landing pages view.",
