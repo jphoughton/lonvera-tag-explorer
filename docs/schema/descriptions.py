@@ -4364,6 +4364,26 @@ rel("public.page_ad_visits", group="upstack", kind="table",
     caveats=["Only visits whose utm_content is a Meta ad id; checkout and account addresses are not stored."],
     cols={"day": "Pacific day.", "ad_id": "Meta ad id.", "path": "Page path.", "visits": "Distinct sessions."})
 
+rel("public.page_checkout_daily", group="upstack", kind="table",
+    purpose="Which checkout the visitors of a landing page were seen to reach, per day.",
+    grain="one row per (Pacific day, page path)", source="etl/landing_funnel.py: Upstack /api/query-funnel trend, same visitor, 1 day",
+    refresh="nightly on the etl service, trailing 14 days replaced; --backfill loads 120 days", coverage="pages with 20 or more sessions in the pulled range",
+    caveats=["A person is counted on their first day of the pulled range; one who also saw another page can be counted for its checkout."],
+    cols={"day": "Pacific day.", "path": "Page path.", "champ": "People who went on to a Checkout Champ checkout address.", "shopify": "People who went on to start a Shopify checkout."})
+
+rel("public.landing_funnel", group="upstack", kind="table",
+    purpose="People who viewed a landing page, how far they got and how many bought as new customers, for the Landing pages view.",
+    grain="one row per (date range, level, product, checkout, page path)", source="etl/landing_funnel.py: Upstack /api/query-funnel, funnels linked by person, 1 day window, purchase step limited to new customers",
+    refresh="nightly on the etl service (trailing 1, 7, 14, 30, 60, 90 days, month to date, last whole week and month); python -m etl.landing_funnel --backfill adds past whole weeks and months",
+    coverage="only the date ranges stored",
+    caveats=["Counts of people are not additive across date ranges or pages: never SUM rows. A person who viewed two pages is counted on both.", "Upstack tracks only part of actual orders."],
+    cols={"date_from": "First Pacific day of the range.", "date_to": "Last Pacific day of the range.",
+          "level": "page, checkout (pages of one product and one checkout), product, total (all landing pages) or paid (all landing pages, orders placed on that checkout).",
+          "product": "Product slug, other when not known; empty on total and paid rows.", "checkout": "Shopify, CheckoutChamp or empty.", "path": "Page path on page rows; empty otherwise.",
+          "visitors": "People who viewed the page or any page of the group.", "atc": "Of them, people who added to cart afterwards; NULL where not tracked (Checkout Champ pages) or not asked.",
+          "checkout_started": "Of the visitors, people who reached checkout afterwards (Shopify: checkout started; Checkout Champ: the checkout address viewed); NULL where not asked.",
+          "purchases": "Of the visitors, new customers who bought within 1 day.", "loaded_at": "When the row was written."})
+
 rel("public.landing_new_orders", group="orders", kind="table",
     purpose="One row per new customer's first Shopify order with what ties it to a landing page, for the Landing pages view. No customer data.",
     grain="one row per order (order_id is the primary key); only a customer's first order ever", source="etl/landing_orders.py: ExpandFi warehouse, merchant 1452, table shopify_orders (read-only)",

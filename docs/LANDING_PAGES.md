@@ -71,7 +71,7 @@ API: `GET /api/landing-pages?window=7|30&top=5` (pages ordered by spend, each wi
 
 New customers only. No customer, order or revenue is traced to an ad. Navigation: Performance, then Landing pages.
 
-The page: a date picker (opens on 7 days); headline spend, new customers, CPA, cost per visitor, revenue, ROAS; one collapsible table product, checkout, page; a day-by-day table (days as columns); a checkout test card per product; link routing behind "Where traffic goes".
+The page: a date picker (opens on 7 days); headline spend, new customers, CPA, cost per visitor, revenue, ROAS; one collapsible table product, checkout (actual orders); a Pages table product, checkout, page (Upstack people); a day-by-day table (days as columns); a checkout test card per product; link routing behind "Where traffic goes".
 
 | Section | API | Code |
 |---|---|---|
@@ -86,19 +86,29 @@ The page: a date picker (opens on 7 days); headline spend, new customers, CPA, c
 | Headline new customers and revenue | `analytics.orders_daily` |
 | Headline spend | `analytics.meta_ad_daily` plus `google_daily` |
 | Product and checkout orders and revenue | `landing_new_orders` (by product bought, by checkout used) |
-| Page orders | online store orders by the page the visit began on. Checkout Champ orders carry no page: they are "Orders with no page" |
+| Page results (Pages table) | `landing_funnel`: Upstack person-linked funnels (below). The summary payload still carries the older page rows (store orders by first page); the view no longer shows them |
 | Visits, add to cart, checkout started | `page_visits_daily` (Upstack distinct sessions by path), `etl.page_visits` |
 | Spend by page | each ad's Meta spend split by where its visits landed, `page_ad_visits` (same job); ads with no such visit are "Spend not matched to a page"; Google is its own row |
 
 CPA = spend / new customers; ROAS = new-customer revenue / spend; cost per visitor = spend / visits. A session on two pages counts on both. Blank means unknown; the reason is on hover. Visit totals are blank when visits are not loaded for every day of the range.
 
-Checkout of a page = where its buy button goes (`app/checkout_pages.json`, read from the store theme), never its host; matched from `since` in that file. Ranges that start earlier are not split by checkout. The projection card applies each checkout's own conversion rate and AOV to the product's cost per visitor, over the matched days of the range only. Update the file when a page's buy button changes (and move `since` if history is no longer comparable). Add to cart includes the `-a` / `-b` checkout split addresses.
+Checkout of a page = observed, per day: `page_checkout_daily` (`etl.landing_funnel`) holds how many of the page's visitors went on to a Checkout Champ checkout address and to a Shopify `initiate_checkout` on lonvera.com. 70% on one side with 5 or more starters names the day, otherwise it is mixed or filled from a named day within 7 days; no buy-button list is kept. The Breakdown card divides each page's visits and spend between the checkouts by day. The projection card works on any range: a product's day counts when at most 10% of its visits are unclear, a checkout counts on a day when it had 10% or more of them, and each row prints the days it used.
+
+## Page results (Upstack people), `etl.landing_funnel`, migration 294
+
+One source for both checkouts: Upstack `/api/query-funnel`, same visitor, 1 day window, purchase step limited to new customers (`orders.customer_type in [new_customer]`; the `equals` operator is rejected by the API). Visitors = people who viewed the page. Checkout started = `initiate_checkout` (Shopify pages) or a view of `/<bl|vb|bf>/checkout(-a|-b)` (Checkout Champ pages, which send no checkout event). Add to cart: Shopify pages only. A page that used both checkouts in a range gets no add to cart or checkout started, and sits outside the checkout groups. No revenue per funnel exists in the API, so no AOV or ROAS per page.
+
+Person counts are not additive, so only set ranges are stored (1, 7, 14, 30, 60, 90 days, month to date, whole weeks and months); group rows are their own funnels (unique people). 90 days is the API limit for person-linked funnels; 30 queries a minute (the job paces at 25). Pages under 50 sessions in a range get no row of their own. A buyer who saw two pages counts on both.
+
+CPA = the page's placed ad spend / new-customer purchases. Coverage line = Upstack buyers reached from any landing page, split by `orders.source_name` (web = Shopify), against actual new-customer orders per checkout. No order is traced to an ad.
 
 ## Checkout test rules
 
 Whole Pacific days from 2026-12-03 up to the last day complete in both orders and spend. Visitors: `ccnew` k / s for the two sides, `new` a / b / c for pages under a page split. Orders: Checkout Champ side = every Checkout Champ first order of the product (other pages feed it too; the page shows how many); Shopify side = online store first orders whose landing path is a test page and carry its `lvr` tag. Verdict "Too early" until each side has 50 orders and 7 whole days; then a two-proportion z-test at 5%. Also shown: 95% confidence interval, Welch test on revenue per visitor, sample-ratio check, visitors needed for 80% power at a 15% relative difference.
 
 ## Backfill (run once after deploy; safe to repeat)
+
+Page results: `railway run -s etl sh -c 'DATABASE_URL="$DATABASE_PUBLIC_URL" .venv/bin/python -m etl.landing_funnel --backfill'` (after `page_visits`; about an hour or more).
 
 From a laptop in the linked repository, after the deploy has applied migrations 292 and 293:
 

@@ -52,6 +52,23 @@ class Src:
     def visits(self, lo, hi):
         return [{"day": d, "path": p, "visits": n, "atc_visits": n // 10, "ic_visits": 3 if p.endswith("checkout") else 0} for d in self._days(lo, hi) for p, n in self.v.items()]
 
+    funnel_rows: list = []
+    seen: dict = {"/pages/try-beef-liver": (0, 30), "/bl/sp": (20, 0)}      # page -> people reaching (Checkout Champ, Shopify) checkout, each day
+
+    def checkout_days(self, lo, hi):
+        return [{"day": d, "path": p, "champ": c, "shopify": s} for d in self._days(lo, hi) for p, (c, s) in self.seen.items()]
+
+    def product_spend_daily(self, lo, hi):
+        return [{"day": d, "product": p, "spend": s} for d in self._days(lo, hi) for _a, p, s, _r, _c in self.a]
+
+    funnel_stored: list = []
+
+    def funnel_windows(self, lo, hi):
+        return self.funnel_stored
+
+    def funnel(self, lo, hi):
+        return self.funnel_rows
+
     def spans(self):
         return {"visits": (self.first, self.last), "ad_visits": (self.first, self.last), "actuals": (self.first, self.last), "orders": (self.orders_first, self.orders_last),
                 "spend": (self.first, self.last)}
@@ -134,8 +151,7 @@ def test_headline_is_blended_actuals_and_the_total_matches():
     assert sum(r["orders"] or 0 for r in d["products"] + d["unassigned"]) == 70
 
 
-def test_spend_follows_visits_and_orders_are_never_traced_to_ads(monkeypatch):
-    monkeypatch.setattr(M, "CHECKOUT_SINCE", D(2026, 11, 1))
+def test_spend_follows_visits_and_orders_are_never_traced_to_ads():
     d = M.build(view_src(), WINDOW, META)
     bl = next(p for p in d["products"] if p["slug"] == "beef-liver")
     assert bl["spend"] == 980.0 and bl["orders"] == 5 and bl["cpa"] == 196.0 and bl["atc"] == 112 and bl["checkout_started"] == 21 and bl["cost_per_visitor"] == 1.4
@@ -150,31 +166,32 @@ def test_spend_follows_visits_and_orders_are_never_traced_to_ads(monkeypatch):
     assert next(p for p in d["products"] if p["slug"] == "vita-bull")["rows"][-1]["label"] == M.NO_VISIT
 
 
-def test_no_checkout_split_before_buy_buttons_are_known():
-    d = M.build(view_src(), WINDOW, META)
+def test_a_page_that_moved_checkout_is_divided_by_day():
+    src = view_src()
+    moved = D(2026, 11, 5)                  # try-beef-liver sent buyers to Checkout Champ for 4 days, then to Shopify for 3
+    src.checkout_days = lambda lo, hi: [{"day": d, "path": PAGE, "champ": 30 if d < moved else 0, "shopify": 0 if d < moved else 30} for d in src._days(lo, hi)]
+    d = M.build(src, WINDOW, META)
     bl = next(p for p in d["products"] if p["slug"] == "beef-liver")
-    labels = [r["label"] for r in bl["rows"]]
-    assert "Shopify" not in labels and "Checkout Champ" not in labels and bl["orders"] == 5 and bl["spend"] == 980.0
-    page = next(r for r in bl["rows"] if r.get("key") == PAGE)
-    assert page["spend"] == 525.0 and page["cvr"] is None and page["cpa"] is None and page["roas"] is None
-    assert any("not split by checkout" in n for n in d["notes"])
-    assert d["checkout_projection"]["rows"] == []
+    groups = {c["label"]: c for c in bl["rows"]}
+    assert groups["Checkout Champ"]["visitors"] == 320 and groups["Shopify"]["visitors"] == 240 and groups["Checkout not clear"]["visitors"] == 140
+    assert groups["Shopify"]["orders"] == 3 and bl["orders"] == 5 and round(sum(c["spend"] or 0 for c in bl["rows"]), 2) == bl["spend"]
+    row = next(r for r in d["checkout_projection"]["rows"] if r["slug"] == "beef-liver")
+    assert row["days"] == 0 and row["why"] and row["shopify"]["cpa"] is None          # a fifth of each day's visits is unclear: no day can be used
 
 
-def test_checkout_is_the_buy_button_not_the_host():
-    assert M.checkout_of("/pages/try-bone-flex-for-aging") == "CheckoutChamp" and M.checkout_of("/pages/try-beef-liver") == "Shopify"
-    assert M.checkout_of("/bl/sp") == "CheckoutChamp" and M.checkout_of("/pages/never-seen") is None
+def test_checkout_slug():
     assert M.checkout_slug("/vb/checkout-a") == M.checkout_slug("/vb/checkout") == "vita-bull" and M.checkout_slug("/checkout/bl-3") is None
 
 
-def test_projection_uses_the_product_cost_per_visitor_for_both_checkouts(monkeypatch):
-    monkeypatch.setattr(M, "CHECKOUT_SINCE", D(2026, 11, 1))
+def test_projection_uses_the_product_cost_per_visitor_for_both_checkouts_and_states_its_days():
     d = M.build(view_src(), WINDOW, META)
-    bl = next(r for r in d["checkout_projection"]["rows"] if r["slug"] == "beef-liver")
+    p = d["checkout_projection"]
+    bl = next(r for r in p["rows"] if r["slug"] == "beef-liver")
     shop, champ = bl["shopify"], bl["champ"]
     cpv = 980.0 / (shop["visitors"] + champ["visitors"])
     assert shop["visitors"] == 560 and champ["visitors"] == 140 and shop["orders"] == 3 and champ["orders"] == 2
     assert shop["cpa"] == round(cpv / (3 / 560), 2) and champ["roas"] == round(80.0 * (2 / 140) / cpv, 2)
+    assert (p["asked_from"], p["from"], bl["from"], bl["to"], bl["days"], shop["days"]) == ("2026-11-01", "2026-11-01", "2026-11-01", "2026-11-07", 7, 7)
 
 
 def test_weeks_and_months_take_ratios_from_sums_and_mark_partial():
@@ -291,3 +308,62 @@ def test_readout_before_the_first_whole_day_and_when_feeds_fail():
     assert T.routing(fetch=lambda p: {"entries": [{"product": "x"}]})["status"] == "unavailable"
     bad = {"entries": [{"product": "x", "entry": "javascript:alert(1)", "destinations": []}]}
     assert T.routing(fetch=lambda p: bad)["status"] == "unavailable"
+
+
+# ------------------------------------------------------------------------------------------------- page results (Upstack people)
+
+def test_checkout_is_observed_per_day():
+    day = lambda n: D(2026, 11, n)
+    c = M.Checkouts([{"day": day(1), "path": "/p", "champ": 20, "shopify": 1}, {"day": day(2), "path": "/p", "champ": 10, "shopify": 10}, {"day": day(3), "path": "/p", "champ": 0, "shopify": 9},
+                     {"day": day(20), "path": "/p", "champ": 1, "shopify": 1}])
+    assert [c.of("/p", day(n)) for n in (1, 2, 3, 5, 20)] == ["CheckoutChamp", "mixed", "Shopify", "Shopify", None]
+    assert c.over("/p", day(1), day(1)) == "CheckoutChamp" and c.over("/p", day(1), day(3)) == "mixed" and c.over("/other", day(1), day(3)) is None
+
+
+def test_funnel_windows_are_presets_and_whole_periods():
+    from etl import landing_funnel as F
+    got = F.windows(D(2026, 12, 1))
+    assert (D(2026, 11, 25), D(2026, 12, 1)) in got and (D(2026, 12, 1), D(2026, 12, 1)) in got and (D(2026, 11, 23), D(2026, 11, 29)) in got and (D(2026, 11, 1), D(2026, 11, 30)) in got
+    assert max((b - a).days + 1 for a, b in got) == 90 and len(got) == len(set(got))
+    past = F.calendar_windows(D(2026, 8, 4), D(2026, 12, 1))
+    assert (D(2026, 8, 10), D(2026, 8, 16)) in past and (D(2026, 9, 1), D(2026, 9, 30)) in past and (D(2026, 8, 1), D(2026, 8, 31)) not in past and (D(2026, 11, 30), D(2026, 12, 6)) not in past
+
+
+def test_funnel_checkout_step_and_new_customers_by_checkout():
+    from etl import landing_funnel as F
+
+    class Client:
+        pixel, calls = "px", 0
+
+        def __init__(self):
+            self.bodies = []
+
+        def post(self, path, body, what):
+            self.bodies.append(body)
+            return {"orderFiltersApplied": "orderFilters" in body, "rows": [{"stepCounts": [100, 7]}]}
+
+    client = Client()
+    funnels, day = F.Funnels(client, pace=0), D(2026, 11, 30)
+    champ = F.measure(funnels, day, day, {"level": "page", "product": "beef-liver", "checkout": "CheckoutChamp", "path": "/bl/sp", "paths": ["/bl/sp"]})
+    assert champ[6:] == (100, None, 7, 7)
+    assert client.bodies[0]["orderFilters"] == {"and": [F.NEW]} and "/bl/checkout-a" in client.bodies[1]["steps"][1]["where"]["and"][0]["value"]
+    shop = F.measure(funnels, day, day, {"level": "page", "product": "beef-liver", "checkout": "Shopify", "path": "/pages/try-beef-liver", "paths": ["/pages/try-beef-liver"]})
+    assert shop[6:] == (100, 7, 7, 7) and [b["steps"][1]["eventName"] for b in client.bodies[2:]] == ["purchase", "add_to_cart", "initiate_checkout"]
+    assert client.bodies[-1]["steps"][1] == F.SHOP_START
+    mixed = F.measure(funnels, day, day, {"level": "page", "product": "beef-liver", "checkout": "", "path": "/pages/x", "paths": ["/pages/x"]})
+    assert mixed[7:9] == (None, None)
+
+
+def test_page_funnel_places_spend_and_keeps_unstored_ranges_blank():
+    src = Src(ads=[(A1, "beef-liver", 100.0, 0, 0)], ad_visits=[(A1, "/pages/try-beef-liver", 5)],
+                                                                              orders=[order(D(2026, 11, 2)) for _ in range(10)])
+    rules, lo, hi = M.PageRules(src.ad_links(), NAMES), D(2026, 11, 1), D(2026, 11, 7)
+    assert "set ranges" in M.page_funnel(src, rules, NAMES, lo, hi)["message"]
+    assert "90 days" in M.page_funnel(src, rules, NAMES, D(2026, 6, 1), hi)["message"]
+    row = lambda level, product, checkout, path, v, n: {"level": level, "product": product, "checkout": checkout, "path": path, "visitors": v, "atc": None, "checkout_started": None, "purchases": n}
+    src.funnel_stored = [(lo, hi)]
+    src.funnel_rows = [row("product", "beef-liver", "", "", 200, 7), row("page", "beef-liver", "Shopify", "/pages/try-beef-liver", 200, 7), row("total", "", "", "", 200, 7), row("paid", "", "Shopify", "", 200, 4)]
+    got = M.page_funnel(src, rules, NAMES, lo, hi)
+    page = got["products"][0]["rows"][0]
+    assert (page["spend"], page["purchases"], page["cvr"], page["cpa"], page["atc"]) == (700.0, 7, 0.035, 100.0, None)
+    assert got["coverage"] == [{"checkout": "Shopify", "upstack": 4, "orders": 10, "share": 0.4}] and (got["from"], got["to"]) == ("2026-11-01", "2026-11-07")

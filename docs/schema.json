@@ -33947,6 +33947,151 @@
    "examples": []
   },
   {
+   "name": "public.page_checkout_daily",
+   "schema": "public",
+   "relation": "page_checkout_daily",
+   "kind": "table",
+   "group": "upstack",
+   "purpose": "Which checkout the visitors of a landing page were seen to reach, per day.",
+   "grain": "one row per (Pacific day, page path)",
+   "primary_key": [
+    "day",
+    "path"
+   ],
+   "foreign_keys": [],
+   "source": "etl/landing_funnel.py: Upstack /api/query-funnel trend, same visitor, 1 day",
+   "refresh": "nightly on the etl service, trailing 14 days replaced; --backfill loads 120 days",
+   "coverage": "pages with 20 or more sessions in the pulled range",
+   "caveats": [
+    "A person is counted on their first day of the pulled range; one who also saw another page can be counted for its checkout."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "day",
+     "type": "date",
+     "nullable": false,
+     "description": "Pacific day."
+    },
+    {
+     "name": "path",
+     "type": "text",
+     "nullable": false,
+     "description": "Page path."
+    },
+    {
+     "name": "champ",
+     "type": "integer",
+     "nullable": false,
+     "description": "People who went on to a Checkout Champ checkout address."
+    },
+    {
+     "name": "shopify",
+     "type": "integer",
+     "nullable": false,
+     "description": "People who went on to start a Shopify checkout."
+    }
+   ],
+   "examples": []
+  },
+  {
+   "name": "public.landing_funnel",
+   "schema": "public",
+   "relation": "landing_funnel",
+   "kind": "table",
+   "group": "upstack",
+   "purpose": "People who viewed a landing page, how far they got and how many bought as new customers, for the Landing pages view.",
+   "grain": "one row per (date range, level, product, checkout, page path)",
+   "primary_key": [
+    "date_from",
+    "date_to",
+    "level",
+    "product",
+    "checkout",
+    "path"
+   ],
+   "foreign_keys": [],
+   "source": "etl/landing_funnel.py: Upstack /api/query-funnel, funnels linked by person, 1 day window, purchase step limited to new customers",
+   "refresh": "nightly on the etl service (trailing 1, 7, 14, 30, 60, 90 days, month to date, last whole week and month); python -m etl.landing_funnel --backfill adds past whole weeks and months",
+   "coverage": "only the date ranges stored",
+   "caveats": [
+    "Counts of people are not additive across date ranges or pages: never SUM rows. A person who viewed two pages is counted on both.",
+    "Upstack tracks only part of actual orders."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "date_from",
+     "type": "date",
+     "nullable": false,
+     "description": "First Pacific day of the range."
+    },
+    {
+     "name": "date_to",
+     "type": "date",
+     "nullable": false,
+     "description": "Last Pacific day of the range."
+    },
+    {
+     "name": "level",
+     "type": "text",
+     "nullable": false,
+     "description": "page, checkout (pages of one product and one checkout), product, total (all landing pages) or paid (all landing pages, orders placed on that checkout)."
+    },
+    {
+     "name": "product",
+     "type": "text",
+     "nullable": false,
+     "description": "Product slug, other when not known; empty on total and paid rows."
+    },
+    {
+     "name": "checkout",
+     "type": "text",
+     "nullable": false,
+     "description": "Shopify, CheckoutChamp or empty."
+    },
+    {
+     "name": "path",
+     "type": "text",
+     "nullable": false,
+     "description": "Page path on page rows; empty otherwise."
+    },
+    {
+     "name": "visitors",
+     "type": "integer",
+     "nullable": false,
+     "description": "People who viewed the page or any page of the group."
+    },
+    {
+     "name": "atc",
+     "type": "integer",
+     "nullable": true,
+     "description": "Of them, people who added to cart afterwards; NULL where not tracked (Checkout Champ pages) or not asked."
+    },
+    {
+     "name": "checkout_started",
+     "type": "integer",
+     "nullable": true,
+     "description": "Of the visitors, people who reached checkout afterwards (Shopify: checkout started; Checkout Champ: the checkout address viewed); NULL where not asked."
+    },
+    {
+     "name": "purchases",
+     "type": "integer",
+     "nullable": false,
+     "description": "Of the visitors, new customers who bought within 1 day."
+    },
+    {
+     "name": "loaded_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the row was written."
+    }
+   ],
+   "examples": []
+  },
+  {
    "name": "public.landing_new_orders",
    "schema": "public",
    "relation": "landing_new_orders",
