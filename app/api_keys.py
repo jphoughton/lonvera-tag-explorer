@@ -53,7 +53,7 @@ PARTNER_READ_BLOCKED = frozenset({
     # the funnel carries actual new-customer revenue and spend by month (finance facts)
     "/api/funnel",
     # our own pages by orders, revenue, order value, spend and return (finance facts, like the funnel), and the checkout split
-    "/api/landing-pages/conversion", "/api/landing-pages/performance", "/api/landing-pages/routing", "/api/landing-pages/test",
+    "/api/landing-pages/routing", "/api/landing-pages/summary", "/api/landing-pages/test",
     # Amazon (fees, settlement, profit, ads cost), email and SMS revenue
     "/api/amazon/ad-search-terms", "/api/amazon/ad-search-terms/matches", "/api/amazon/campaign-trend", "/api/amazon/campaigns", "/api/amazon/fees", "/api/amazon/keywords", "/api/amazon/negatives",
     "/api/amazon/overview", "/api/amazon/products", "/api/amazon/search-terms", "/api/amazon/search-terms/history", "/api/amazon/trend",

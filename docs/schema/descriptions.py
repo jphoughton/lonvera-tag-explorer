@@ -4352,7 +4352,15 @@ rel("public.page_visits_daily", group="upstack", kind="table",
     caveats=["Both lonvera.com and shop.lonvera.com report paths without a website name. A session that viewed two pages counts once on each, so do not add pages together to count sessions.",
              "Checkout, order, account and cart addresses are not stored."],
     cols={"day": "Pacific day.", "path": "Page path, lower case, without query string.", "visits": "Distinct sessions that viewed the page.",
-          "atc_visits": "Distinct sessions that added to cart on the page.", "loaded_at": "When the row was written."})
+          "atc_visits": "Distinct sessions that added to cart on the page.", "loaded_at": "When the row was written.",
+          "ic_visits": "Distinct sessions that started checkout on this address; NULL on rows loaded before migration 293."})
+
+rel("public.page_ad_visits", group="upstack", kind="table",
+    purpose="Visits per Meta ad and website page per day, used to place each ad's spend on pages (Landing pages view). Traffic only, no orders.",
+    grain="one row per (Pacific day, ad id, page path)", source="etl/page_visits.py: Upstack /api/query, distinct sessions by utm_content and path for page_view",
+    refresh="nightly on the etl service, trailing 14 days replaced", coverage="from the first backfill",
+    caveats=["Only visits whose utm_content is a Meta ad id; checkout and account addresses are not stored."],
+    cols={"day": "Pacific day.", "ad_id": "Meta ad id.", "path": "Page path.", "visits": "Distinct sessions."})
 
 rel("public.landing_new_orders", group="orders", kind="table",
     purpose="One row per new customer's first Shopify order with what ties it to a landing page, for the Landing pages view. No customer data.",

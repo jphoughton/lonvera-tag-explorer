@@ -93,7 +93,7 @@ import mock_countries  # noqa: E402  (Countries: /api/meta/countries, built on t
 
 mock_countries.register(app, dict(Bad=Bad))
 
-import mock_landing  # noqa: E402  (Landing pages: /api/landing-pages/performance, built on the real payload code in app/landing_view.py over made-up rows)
+import mock_landing  # noqa: E402  (Landing pages: /api/landing-pages/summary, built on the real payload code in app/landing_view.py over made-up rows)
 import mock_pages  # noqa: E402  (By page: /api/meta/pages, built on the real payload code in app/meta_pages.py over made-up rows)
 
 mock_pages.register(app, dict(Bad=Bad))

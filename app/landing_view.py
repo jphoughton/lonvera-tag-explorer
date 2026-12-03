@@ -2,15 +2,14 @@
 
 NEW CUSTOMERS ONLY: every order, revenue, order value, conversion rate, cost per new customer and return on ad spend on this view counts a customer's first order.
 
-Three attributions, never mixed in one ratio:
-  * visits    Upstack pixel sessions that viewed the page, and that added to cart on it (page_visits_daily);
-  * orders    new customers' first orders from Shopify (landing_new_orders). Online store orders go to the first page of the visit; Checkout Champ orders carry no page, so the page table places
-              them by the destination of the ad named in their tracking tags (the conversion rate section leaves them unplaced);
-  * spend     each Meta ad's spend goes to the page its link points at (landing_page_ads); Upstack new-customer revenue and new customers of the SAME ads give ROAS and CPA.
-Anything unmatched is its own row and is never spread across pages. Missing data reads blank, not 0.
+No customer, order or revenue is ever traced to an ad:
+  * orders    actual new-customer orders: all of them in the headline (analytics.orders_daily), by product bought and by checkout used (landing_new_orders). A page gets only online store orders
+              whose visit began on it; Checkout Champ orders carry no page and stay in "Orders with no page";
+  * visits    Upstack pixel sessions that viewed the page, added to cart, started checkout (page_visits_daily);
+  * spend     Meta spend of each ad placed on pages in proportion to where its visits landed (page_ad_visits); the rest, and Google, are their own rows.
+CPA = spend / actual new customers; ROAS = actual new-customer revenue / spend; cost per visitor = spend / visits. Missing data reads blank, not 0.
 
-Shape (same as app/meta_pages.py): `build()` is a pure function of a *source*; `DbSource` reads Postgres and tests feed the same builders from made-up rows. app/landing_conversion.py and
-app/landing_test.py use the same source and the same page rules.
+Shape (same as app/meta_pages.py): `build()` is a pure function of a *source*; `DbSource` reads Postgres and tests feed the same builders from made-up rows. app/landing_test.py uses the same source and the same page rules.
 """
 from __future__ import annotations
 
@@ -31,20 +30,15 @@ ORDER_PRODUCT_SLUG = {"VitaBull": "vita-bull", "BeefLiver": "beef-liver", "Bonef
 CHECKOUTS = {"CheckoutChamp": "Checkout Champ", "Shopify": "Shopify"}
 SITES = ("lonvera.com", "shop.lonvera.com")
 
-NO_DESTINATION = "Meta ads with no known link"
-MANY_DESTINATIONS = "Meta ads linking to more than one page"
-OTHER_PAGE = "Orders that started on a page no ad links to"
-NO_PAGE = "Orders with no page recorded"
-
-NEW_ONLY = "New customers only: orders, revenue, order value, conversion rate, cost per new customer and return on ad spend count a customer’s first order."
-CAPTION = ("Visits: Upstack pixel sessions that viewed the page; share of visits is the page’s part of the visits to the pages listed. "
-           "Orders and AOV (average order value: revenue of those orders divided by the orders, tax and shipping in, before refunds): new customers’ first Shopify orders; an online store order goes to "
-           "the first page of the visit, a Checkout Champ order to the page linked by the ad named in its tracking tags. Declined Checkout Champ cards never become orders. "
-           "Meta spend: spend of the ads whose link goes to the page; share of spend is out of all Meta spend shown. The link is the one recorded for the ad; where an ad was later pointed elsewhere or its page "
-           "forwards visitors, its spend stays on the recorded page while the visits show where people went. "
-           "NC revenue and new customers: Upstack new-customer (NC) figures credited to those same ads (any click in the last 30 days). "
-           "NC ROAS (return on ad spend): that revenue divided by their Meta spend. CPA (cost per new customer): their Meta spend divided by those new customers. "
-           "Orders and AOV come from order records and do not feed NC ROAS or CPA.")
+SMALL_PAGE_VISITS = 50                                  # below this, with no spend and no order, a page is folded into "other pages"
+NO_VISIT = "Spend with no tracked visit"
+GOOGLE = "Google spend"
+NO_PAGE = "Orders with no page"
+NO_PRODUCT = "Orders with no product"
+CHECKOUT_PATHS = {"/bl/checkout": "beef-liver", "/vb/checkout": "vita-bull", "/bf/checkout": "boneflex"}
+CAPTION = ("New customers only; orders are counted from actual orders, never traced to ads. CPA = spend / new customers; ROAS = new-customer revenue / spend; cost per visitor = spend / visits. "
+           "Spend is placed on a page by where each ad’s visits landed (allocated). Page orders are online store orders by the page the visit began on. "
+           "A checkout’s spend and visits are those of its pages, so a page whose buy button leads to the other checkout skews both.")
 
 
 def _f(x):
@@ -125,36 +119,6 @@ class PageRules:
         return next(iter(pages)) if len(pages) == 1 else None
 
 
-class AdTags:
-    """The page of the ad a Checkout Champ order's tags name. Tags come in two shapes: an ad id (in utm_content or utm_term), or the ad name in utm_content with the ad set (id or name)
-    in utm_term. A name shared by several ads counts only when every one of them that has a known link points at the same single page."""
-
-    def __init__(self, src, rules: PageRules, orders: list[dict]):
-        champ = [o for o in orders if o["checkout"] == "CheckoutChamp"]
-        ids = sorted({v for o in champ for v in (o.get("utm_content"), o.get("utm_term")) if v and v.isdigit()})
-        names = sorted({o["utm_content"] for o in champ if o.get("utm_content") and not o["utm_content"].isdigit()})
-        found = src.ads(ids, names) if champ else []
-        self.rules = rules
-        self.by_id = {a["ad_id"]: a for a in found}
-        self.by_name: dict[str, list] = {}
-        for a in found:
-            self.by_name.setdefault(a["ad_name"], []).append(a)
-
-    def page(self, o: dict) -> str | None:
-        content, term = o.get("utm_content"), o.get("utm_term")
-        for v in (content, term):
-            if v and v in self.by_id:
-                return self.rules.destination(v)
-        cands = self.by_name.get(content) or [] if content else []
-        if term:
-            field = "adset_id" if term.isdigit() else "adset_name"
-            cands = [a for a in cands if a.get(field) == term]
-        pages: set = set()
-        for a in cands:
-            pages |= self.rules.ad_pages.get(a["ad_id"]) or set()
-        return next(iter(pages)) if len(pages) == 1 else None
-
-
 class DbSource:
     def __init__(self, conn):
         self.conn = conn
@@ -162,16 +126,19 @@ class DbSource:
     def _rows(self, sql, args=()):
         return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
 
-    def ad_daily(self, lo, hi) -> list[dict]:
-        """Per day and ad: Meta spend, and Upstack new-customer revenue and new customers (up_spend = the spend of the rows Upstack is loaded for)."""
-        return self._rows("""SELECT d.day, d.ad_id, max(d.product_slug) AS product, sum(d.spend) AS spend, sum(d.spend) FILTER (WHERE d.upstack_new_customers IS NOT NULL) AS up_spend,
-                                    sum(d.upstack_new_customer_revenue) AS nc_revenue, sum(d.upstack_new_customers) AS new_customers
-                             FROM analytics.meta_ad_daily d WHERE d.day BETWEEN %s AND %s GROUP BY d.day, d.ad_id""", (lo, hi))
-
     def ad_spend(self, lo, hi) -> list[dict]:
-        return self._rows("""SELECT d.ad_id, max(d.product_slug) AS product, sum(d.spend) AS spend, sum(d.spend) FILTER (WHERE d.upstack_new_customers IS NOT NULL) AS up_spend,
-                                    sum(d.upstack_new_customer_revenue) AS nc_revenue, sum(d.upstack_new_customers) AS new_customers
-                             FROM analytics.meta_ad_daily d WHERE d.day BETWEEN %s AND %s GROUP BY d.ad_id""", (lo, hi))
+        return self._rows("""SELECT d.ad_id, max(d.product_slug) AS product, sum(d.spend) AS spend FROM analytics.meta_ad_daily d WHERE d.day BETWEEN %s AND %s GROUP BY d.ad_id""", (lo, hi))
+
+    def daily(self, lo, hi) -> list[dict]:
+        """One row per day of the window: Meta spend, Google spend, all new customers and their revenue."""
+        return self._rows("""SELECT g.day::date AS day, m.spend AS meta_spend, x.spend AS google_spend, o.new_customers, o.new_customer_revenue AS revenue
+                             FROM generate_series(%s::date, %s::date, interval '1 day') g(day)
+                             LEFT JOIN (SELECT day, sum(spend) AS spend FROM analytics.meta_ad_daily GROUP BY day) m ON m.day = g.day::date
+                             LEFT JOIN (SELECT day, sum(spend) AS spend FROM public.google_daily GROUP BY day) x ON x.day = g.day::date
+                             LEFT JOIN analytics.orders_daily o ON o.day = g.day::date ORDER BY 1""", (lo, hi))
+
+    def ad_visits(self, lo, hi) -> list[dict]:
+        return self._rows("SELECT ad_id, path, sum(visits) AS visits FROM public.page_ad_visits WHERE day BETWEEN %s AND %s GROUP BY 1, 2", (lo, hi))
 
     def ad_links(self) -> list[dict]:
         """Every (ad, page address) ever found, with the ad's product."""
@@ -189,159 +156,198 @@ class DbSource:
                              FROM public.landing_new_orders WHERE order_date BETWEEN %s AND %s""", (lo, hi))
 
     def visits(self, lo, hi) -> list[dict]:
-        return self._rows("SELECT day, path, visits, atc_visits FROM public.page_visits_daily WHERE day BETWEEN %s AND %s", (lo, hi))
+        return self._rows("SELECT day, path, visits, atc_visits, ic_visits FROM public.page_visits_daily WHERE day BETWEEN %s AND %s", (lo, hi))
 
     def spans(self) -> dict:
-        """First and last day each source holds, for the whole view: {visits|orders|spend: (first, last)}. orders_through = the last day whose orders are all in."""
+        """First and last day each source holds: {visits|ad_visits|orders|spend|actuals: (first, last)}."""
         out = {}
         for key, sql in (("visits", "SELECT min(day) AS a, max(day) AS b FROM public.page_visits_daily"),
+                         ("ad_visits", "SELECT min(day) AS a, max(day) AS b FROM public.page_ad_visits"),
                          ("orders", "SELECT min(order_date) AS a, max(order_date) AS b FROM public.landing_new_orders"),
-                         ("spend", "SELECT min(day) AS a, max(day) AS b FROM analytics.meta_ad_daily")):
+                         ("spend", "SELECT min(day) AS a, max(day) AS b FROM analytics.meta_ad_daily"),
+                         ("actuals", "SELECT min(day) AS a, max(day) AS b FROM analytics.orders_daily")):
             r = self.conn.execute(sql).fetchone()
             out[key] = (r["a"], r["b"])
         return out
 
-    def unmatched_nc_revenue(self, lo, hi) -> float | None:
-        r = self.conn.execute("SELECT sum(new_customer_revenue) AS v FROM analytics.attribution_unmapped_daily WHERE day BETWEEN %s AND %s", (lo, hi)).fetchone()
-        return _f(r["v"])
-
     def product_names(self) -> dict[str, str]:
         return {r["slug"]: r["name"] for r in self._rows("SELECT slug, name FROM public.products ORDER BY sort_order, slug")}
 
-
-def product_choices(names: dict) -> list[dict]:
-    return [{"slug": s, "name": n} for s, n in names.items() if s in {p for p, _r in PRODUCT_PATTERNS}]
-
-
-def _blank() -> dict:
-    return {"sessions": None, "orders": 0, "revenue": 0.0, "redirect_orders": 0, "ads": 0, "spend": None, "up_spend": None, "nc_revenue": None, "new_customers": None}
-
-
-def _metrics(acc: dict, sessions_total, spend_total, orders_loaded: bool) -> dict:
-    orders = acc["orders"] if orders_loaded else None
-    return {"sessions": acc["sessions"], "session_share": _div(acc["sessions"], sessions_total, 4), "orders": orders,
-            "aov": _div(acc["revenue"], orders, 2), "ads": acc["ads"] or None, "spend": None if acc["spend"] is None else round(acc["spend"], 2),
-            "spend_share": _div(acc["spend"], spend_total, 4), "nc_revenue": None if acc["nc_revenue"] is None else round(acc["nc_revenue"], 2),
-            "nc_roas": _div(acc["nc_revenue"], acc["up_spend"], 2),
-            "new_customers": None if acc["new_customers"] is None else round(acc["new_customers"], 1), "cpa": _div(acc["up_spend"], acc["new_customers"], 2)}
+REASONS = {
+    "visitors": "No visit recorded on this address for these days",
+    "cost_per_visitor": "Needs spend and visits",
+    "atc": "No add to cart is tracked on this address (the buy button skips the cart, or Checkout Champ does not send it)",
+    "checkout_started": "Checkout start is not tracked per page: it fires on the checkout address (Shopify checkout addresses name no product or page)",
+    "spend": "No ad spend was placed here", "orders": "No new-customer order", "cvr": "Needs visits and orders", "aov": "No orders", "cpa": "Needs spend and orders", "roas": "Needs spend and orders",
+}
+NO_PAGE_REASON = "Checkout Champ orders carry no page, so no order, conversion rate, AOV, CPA or ROAS can be given per page"
 
 
-def build(src, w: q.WindowSpec, meta: q.DataMeta, product: str | None = None) -> dict:
+def _row(label_, level, spend, visitors, atc, started, orders, revenue, **extra) -> dict:
+    m = {"spend": None if not spend else round(spend, 2), "visitors": visitors or None, "atc": atc or None, "checkout_started": started or None, "orders": orders or None}
+    m["cost_per_visitor"] = _div(spend, visitors, 2) if spend and visitors else None
+    m["cvr"] = _div(orders, visitors, 4) if orders else None
+    m["aov"] = _div(revenue, orders, 2) if orders else None
+    m["cpa"] = _div(spend, orders, 2) if spend and orders else None
+    m["roas"] = _div(revenue, spend, 2) if spend and orders else None
+    why = {k: REASONS[k] for k, v in m.items() if v is None and k in REASONS}
+    return {"label": label_, "level": level, **m, "why": why, **extra}
+
+
+def build(src, w: q.WindowSpec, meta: q.DataMeta) -> dict:
     lo, hi = w.span(meta)
+    spans = src.spans()
+    for key in ("spend", "actuals", "orders"):                      # one window for every money and order figure: days all three hold
+        if spans[key][1] is not None:
+            hi = min(hi, spans[key][1])
     names = src.product_names()
     rules = PageRules(src.ad_links(), names)
+    landing = lambda path: rules.is_landing(path) and path not in CHECKOUT_PATHS
+    first_v, last_v = spans["visits"]
+    has_visits = first_v is not None and first_v <= lo and last_v >= hi          # a visit figure over part of the window is not shown
+
+    ad_pages: dict[str, dict] = {}
+    for r in src.ad_visits(lo, hi):
+        if landing(r["path"]):
+            ad_pages.setdefault(r["ad_id"], {})[r["path"]] = float(r["visits"])
 
     pages: dict[str, dict] = {}
-    other: dict[str, dict] = {}
-    cov = {"spend_total": 0.0, "spend_on_page": 0.0, "orders_total": 0, "orders_on_page": 0, "online_total": 0, "online_on_page": 0, "champ_total": 0, "champ_on_page": 0}
-
-    # ---- Meta spend and Upstack new-customer figures, by the ad's link
+    page = lambda key: pages.setdefault(key, {"spend": 0.0, "orders": 0, "revenue": 0.0, "visitors": 0, "atc": 0, "started": 0})
+    meta_spend, ad_spend_by, no_visit = 0.0, {}, {}
     for r in src.ad_spend(lo, hi):
-        spend, up_spend, nc, nn = _f(r["spend"]), _f(r["up_spend"]), _f(r["nc_revenue"]), _f(r.get("new_customers"))
-        if not (spend or nc):
-            continue
-        links = rules.ad_pages.get(r["ad_id"]) or set()
-        if len(links) == 1:
-            key = next(iter(links))
-            prod = rules.product(key)
-            acc = pages.setdefault(key, _blank())
-        else:
-            key, prod = (MANY_DESTINATIONS if links else NO_DESTINATION), r.get("product")
-            acc = None
-        if product and prod != product:
-            continue
-        if acc is None:
-            acc = other.setdefault(key, _blank())
-        acc["ads"] += 1 if spend else 0
-        for k, v in (("spend", spend), ("up_spend", up_spend), ("nc_revenue", nc), ("new_customers", nn)):
-            acc[k] = _add(acc[k], v)
-        cov["spend_total"] += spend or 0.0
-        cov["spend_on_page"] += (spend or 0.0) if len(links) == 1 else 0.0
+        spend, slug = _f(r["spend"]) or 0.0, r.get("product") if r.get("product") in names else None
+        meta_spend += spend
+        # an ad's spend stays within its product: only its visits to that product's pages (or pages naming no product) share it
+        got = {p: v for p, v in (ad_pages.get(r["ad_id"]) or {}).items() if slug is None or rules.product(p) in (slug, None)}
+        total = sum(got.values())
+        if not total:
+            no_visit[slug] = no_visit.get(slug, 0.0) + spend
+        for path, v in got.items():
+            page(path)["spend"] += spend * v / total
 
-    # ---- new customers' orders, from order records
-    first, last = src.spans()["orders"]
-    orders_loaded = first is not None and first <= hi and last >= lo
-    orders = src.orders(max(lo, first), min(hi, last)) if orders_loaded else []
-    tags = AdTags(src, rules, orders)
-    for o in orders:
-        is_champ = o["checkout"] == "CheckoutChamp"
-        if is_champ:
-            key = tags.page(o)
-            bucket = key if key else NO_PAGE
-        else:
-            key = o.get("landing_path")
-            bucket = key if rules.is_landing(key) else (OTHER_PAGE if key else NO_PAGE)
-        on_page = bucket not in (OTHER_PAGE, NO_PAGE)
-        prod = rules.product(bucket) if on_page else ORDER_PRODUCT_SLUG.get(o.get("product"))
-        if product and prod != product:
+    bought: dict[tuple, list] = {}                                  # (product, checkout) -> [orders, revenue]
+    for o in src.orders(lo, hi):
+        slug = ORDER_PRODUCT_SLUG.get(o.get("product"))
+        if slug is None:
             continue
-        acc = (pages if on_page else other).setdefault(bucket, _blank())
-        acc["orders"] += 1
-        acc["revenue"] += float(o["total_price"])
-        acc["redirect_orders"] += 1 if o.get("redirect_tag") else 0
-        kind = "champ" if is_champ else "online"
-        cov["orders_total"] += 1
-        cov[kind + "_total"] += 1
-        if on_page:
-            cov["orders_on_page"] += 1
-            cov[kind + "_on_page"] += 1
+        checkout, price = CHECKOUTS[o["checkout"]], float(o["total_price"])
+        acc = bought.setdefault((slug, checkout), [0, 0.0])
+        acc[0] += 1
+        acc[1] += price
+        path = o.get("landing_path")
+        if o["checkout"] == "Shopify" and path and landing(path) and rules.product(path) in (slug, None):
+            pg = page(path)
+            pg["orders"] += 1
+            pg["revenue"] += price
+            pg["slug"] = slug
 
-    # ---- visits
-    visits: dict[str, int] = {}
-    days = set()
+    steps: dict[str, dict] = {}                                     # Checkout Champ's own checkout addresses, by product
+    by_day: dict = {}
     for r in src.visits(lo, hi):
-        visits[r["path"]] = visits.get(r["path"], 0) + int(r["visits"])
-        days.add(r["day"])
-    for key in visits:
-        if rules.is_landing(key) and (not product or rules.product(key) == product):
-            pages.setdefault(key, _blank())
+        path, v, atc, ic = r["path"], int(r["visits"]), int(r["atc_visits"] or 0), int(r.get("ic_visits") or 0)
+        day = by_day.setdefault(r["day"], {"visitors": 0, "atc": 0})
+        if path in CHECKOUT_PATHS:
+            day["atc"] += atc
+            if has_visits:
+                acc = steps.setdefault(CHECKOUT_PATHS[path], {"atc": 0, "started": 0})
+                acc["atc"] += atc
+                acc["started"] += ic
+        elif landing(path):
+            day["visitors"] += v
+            day["atc"] += atc
+            if has_visits:
+                acc = page(path)
+                acc["visitors"] += v
+                acc["atc"] += atc
+                acc["started"] += ic
+
+    tree: dict = {}
     for key, acc in pages.items():
-        acc["sessions"] = visits.get(key)
-    if product:
-        pages = {k: v for k, v in pages.items() if rules.product(k) == product}
-    pages = {k: v for k, v in pages.items() if v["spend"] or v["nc_revenue"] or v["orders"] or v["sessions"]}
+        if not (acc["spend"] >= 0.5 or acc["orders"] or acc["visitors"]):
+            continue
+        checkout = "Shopify" if acc["orders"] or site_of(key) == SITES[0] else "Checkout Champ"
+        tree.setdefault(rules.product(key) or acc.get("slug"), {}).setdefault(checkout, []).append((key, acc))
+    for slug, checkout in bought:
+        tree.setdefault(slug, {}).setdefault(checkout, [])
+    for slug in no_visit:
+        tree.setdefault(slug, {})
 
-    sessions_total = sum(v["sessions"] for v in pages.values() if v["sessions"] is not None) or None
-    spend_total = cov["spend_total"] or None
+    add = lambda accs, f: sum(a[f] for a in accs)
+    products = []
+    for slug, groups in tree.items():
+        checkouts, placed_pages = [], []
+        for checkout, entries in groups.items():
+            accs = [a for _k, a in entries]
+            placed_pages += accs
+            champ = checkout == "Checkout Champ"
+            orders, revenue = bought.get((slug, checkout), [0, 0.0])
+            own = steps.get(slug) if champ else None
+            rows = sorted((_row(label(k), "page", a["spend"], a["visitors"], a["atc"], a["started"], a["orders"], a["revenue"], key=k) for k, a in entries),
+                          key=lambda r: (-(r["spend"] or 0), -(r["visitors"] or 0), r["label"]))
+            if champ:
+                for r in rows:
+                    r["why"].update({k: NO_PAGE_REASON for k in ("orders", "cvr", "aov", "cpa", "roas")})
+            small = {k for k, a in entries if a["spend"] < 0.5 and not a["orders"] and a["visitors"] < SMALL_PAGE_VISITS}
+            if len(small) > 1:                                      # stray addresses with a handful of visits become one row
+                rows = [r for r in rows if r["key"] not in small]
+                few = [a for k, a in entries if k in small]
+                rows.append(_row(f"{len(small)} other pages", "page", 0, add(few, "visitors"), add(few, "atc"), add(few, "started"), 0, 0, key="small"))
+            rest_n, rest_v = orders - add(accs, "orders"), revenue - add(accs, "revenue")
+            if rest_n:
+                rest = _row(NO_PAGE, "page", 0, 0, 0, 0, rest_n, rest_v, key="no_page")
+                rows.append(rest)
+            checkouts.append({**_row(checkout, "checkout", add(accs, "spend"), add(accs, "visitors"), add(accs, "atc") + (own["atc"] if own else 0),
+                                     own["started"] if own else add(accs, "started"), orders, revenue), "rows": rows})
+        checkouts.sort(key=lambda r: -(r["spend"] or 0))
+        if no_visit.get(slug):
+            checkouts.append({**_row(NO_VISIT, "checkout", no_visit[slug], 0, 0, 0, 0, 0), "rows": []})
+        orders = sum(bought.get((slug, c), [0, 0])[0] for c in CHECKOUTS.values())
+        revenue = sum(bought.get((slug, c), [0, 0.0])[1] for c in CHECKOUTS.values())
+        own = steps.get(slug) or {"atc": 0, "started": 0}
+        products.append({**_row(names.get(slug) or "Other", "product", add(placed_pages, "spend") + no_visit.get(slug, 0.0), add(placed_pages, "visitors"),
+                                add(placed_pages, "atc") + own["atc"], own["started"] + add(placed_pages, "started"), orders, revenue, slug=slug or "other"), "rows": checkouts})
+    products.sort(key=lambda r: -(r["spend"] or 0))
 
-    def note(key: str, acc: dict) -> str | None:
-        parts = []
-        if key in REDIRECT_LINKS and hi >= REDIRECT_SINCE:
-            parts.append("Sends some of its visitors on to lonvera.com pages since Dec 1, 2026; its ad spend stays on this row")
-        if acc["redirect_orders"]:
-            parts.append(f"{acc['redirect_orders']} of {acc['orders']} orders arrived through a shop.lonvera.com redirect")
-        return ". ".join(parts) or None
+    daily_rows = src.daily(lo, hi) if lo <= hi else []
+    total_of = lambda k: None if all(r[k] is None for r in daily_rows) else sum(_f(r[k]) or 0 for r in daily_rows)
+    google, n, revenue = total_of("google_spend") or 0.0, total_of("new_customers"), total_of("revenue")
+    n = None if n is None else int(n)
+    spend = meta_spend + google
+    visits = add(pages.values(), "visitors") or None
+    headline = {"spend": round(spend, 2) if spend else None, "meta_spend": round(meta_spend, 2), "google_spend": google, "new_customers": n, "revenue": revenue,
+                "visitors": visits, "cost_per_visitor": _div(spend, visits, 2) if spend and visits else None,
+                "cpa": _div(spend, n, 2) if spend and n else None, "roas": _div(revenue, spend, 2) if spend and revenue is not None else None}
 
-    rows = []
-    for key, acc in pages.items():
-        slug = rules.product(key)
-        rows.append({"key": key, "page": label(key), "product": names.get(slug), "product_slug": slug, "unmatched": False, "note": note(key, acc),
-                     **_metrics(acc, sessions_total, spend_total, orders_loaded)})
-    rows.sort(key=lambda r: (-(r["spend"] or 0.0), -(r["sessions"] or 0), -(r["orders"] or 0), r["page"]))
-    for key in (NO_DESTINATION, MANY_DESTINATIONS, OTHER_PAGE, NO_PAGE):
-        if key in other:
-            acc = other[key]
-            m = _metrics(acc, sessions_total, spend_total, orders_loaded)
-            if key in (NO_DESTINATION, MANY_DESTINATIONS):             # a spend-only row says nothing about orders
-                m.update(orders=None, aov=None)
-            rows.append({"key": key, "page": key, "product": None, "product_slug": None, "unmatched": True, "note": None, **m})
+    daily = []
+    for r in daily_rows:
+        seen = by_day.get(r["day"]) or {}
+        sp = None if r["meta_spend"] is None and r["google_spend"] is None else (_f(r["meta_spend"]) or 0) + (_f(r["google_spend"]) or 0)
+        v, atc, orders, rev = seen.get("visitors") or None, seen.get("atc") or None, _f(r["new_customers"]), _f(r["revenue"])
+        daily.append({"day": _iso(r["day"]), "visitors": v, "atc": atc, "orders": orders, "atc_rate": _div(atc, v, 4), "cvr": _div(orders, v, 4), "revenue": rev, "spend": sp,
+                      "cost_per_visitor": _div(sp, v, 2), "cpa": _div(sp, orders, 2)})
 
-    total_acc = _blank()
-    total_acc["sessions"] = sessions_total
-    for acc in list(pages.values()) + list(other.values()):
-        for k in ("orders", "revenue", "ads"):
-            total_acc[k] += acc[k]
-        for k in ("spend", "up_spend", "nc_revenue", "new_customers"):
-            total_acc[k] = _add(total_acc[k], acc[k])
-    total = {"key": "total", "page": "Total", "product": None, **_metrics(total_acc, sessions_total, spend_total, orders_loaded)} if rows else None
+    unassigned = []
+    if google:
+        unassigned.append(_row(GOOGLE, "unassigned", google, 0, 0, 0, 0, 0, key="google"))
+    no_product = None
+    if n is not None:
+        rest_n = n - sum(v[0] for v in bought.values())
+        if rest_n:
+            no_product = _row(NO_PRODUCT, "unassigned", 0, 0, 0, 0, rest_n, (revenue or 0) - sum(v[1] for v in bought.values()), key="no_product")
+            unassigned.append(no_product)
+    total = _row("Total", "total", spend, visits, None, None, n, revenue or 0)
+    total.update(cpa=headline["cpa"], roas=headline["roas"])
 
-    info = w.info(meta)
-    return {"view": "landing-pages", "window": info, "window_info": info, "compare_info": None, "range": {"from": _iso(lo), "to": _iso(hi), "days": (hi - lo).days + 1},
-            "product": product, "products": product_choices(names), "rows": rows, "total": total, "new_customers_only": NEW_ONLY, "caption": CAPTION,
-            "coverage": {**{k: (round(v, 2) if isinstance(v, float) else v) for k, v in cov.items()},
-                         "spend_share": _div(cov["spend_on_page"], cov["spend_total"], 4),
-                         "orders_share": _div(cov["orders_on_page"], cov["orders_total"], 4) if orders_loaded else None,
-                         "unmatched_nc_revenue": None if product else src.unmatched_nc_revenue(lo, hi),
-                         "session_days": len(days), "orders_loaded": orders_loaded,
-                         "orders_from": _iso(max(lo, first)) if orders_loaded else None, "orders_to": _iso(min(hi, last)) if orders_loaded else None,
-                         "ads_mapped": len(rules.ad_pages)}}
+    on_pages = add(pages.values(), "orders")
+    notes = [] if n is None else [f"{n - on_pages:,} of {n:,} new orders have no page evidence (Checkout Champ orders carry no page); they are in “{NO_PAGE}” rows."]
+    warnings = []
+    if not has_visits:
+        warnings.append("Visits are not loaded for every day of this range, so visit totals, cost per visitor and conversion are blank in the headline and table." if first_v else "Visits are not loaded yet.")
+    first_av, last_av = spans["ad_visits"]
+    if first_av is None:
+        warnings.append("Where ads’ visits land is not loaded yet, so no spend is placed on pages.")
+    elif first_av > lo or last_av < hi:
+        warnings.append(f"Ad visits are loaded {first_av:%b} {first_av.day} to {last_av:%b} {last_av.day} only; spend on other days is placed by those shares.")
+    return {"view": "landing-pages", "window": w.info(meta), "range": {"from": _iso(lo), "to": _iso(hi), "days": (hi - lo).days + 1}, "headline": headline, "products": products,
+            "unassigned": unassigned, "total": total, "daily": daily, "orders_without_page": None if n is None else n - on_pages, "notes": notes, "caption": CAPTION,
+            "warning": " ".join(warnings) or None}
