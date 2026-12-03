@@ -222,7 +222,7 @@
   {
    "service": "etl",
    "order": 18,
-   "module": "etl.ticket_tags",
+   "module": "etl.landing_funnel",
    "args": "",
    "fatal": false,
    "note": "failure is logged and does not fail the run"
@@ -230,7 +230,7 @@
   {
    "service": "etl",
    "order": 19,
-   "module": "etl.auto_tag",
+   "module": "etl.ticket_tags",
    "args": "",
    "fatal": false,
    "note": "failure is logged and does not fail the run"
@@ -238,6 +238,14 @@
   {
    "service": "etl",
    "order": 20,
+   "module": "etl.auto_tag",
+   "args": "",
+   "fatal": false,
+   "note": "failure is logged and does not fail the run"
+  },
+  {
+   "service": "etl",
+   "order": 21,
    "module": "etl.competitor_chatter",
    "args": "--if-sunday",
    "fatal": false,
@@ -245,7 +253,7 @@
   },
   {
    "service": "etl",
-   "order": 21,
+   "order": 22,
    "module": "etl.competitor_landing_pages",
    "args": "--if-sunday",
    "fatal": false,
@@ -253,7 +261,7 @@
   },
   {
    "service": "etl",
-   "order": 22,
+   "order": 23,
    "module": "etl.competitor_landing_pages",
    "args": "--if-sunday --own",
    "fatal": false,
@@ -476,6 +484,10 @@
   {
    "module": "etl.klaviyo",
    "summary": "Klaviyo flow + campaign metrics -> klaviyo_daily (+ klaviyo_campaigns / klaviyo_flows / klaviyo_flow_messages). Read-only against Klaviyo (GET lists, POST metric-aggregates)."
+  },
+  {
+   "module": "etl.landing_funnel",
+   "summary": "Page results for the Landing pages view: table landing_funnel (migration 294), from Upstack /api/query-funnel."
   },
   {
    "module": "etl.landing_orders",

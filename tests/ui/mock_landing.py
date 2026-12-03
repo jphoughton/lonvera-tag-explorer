@@ -16,8 +16,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from app import landing_test as T, landing_view as M, queries as q            # noqa: E402
 
-M.CHECKOUT_SINCE = dt.date(2026, 5, 6)     # the made-up days count as matched, so the table splits by checkout
-
 D = dt.date
 LAST = D(2026, 11, 2)
 TRY, SP = "https://lonvera.com/pages/try-beef-liver", "https://shop.lonvera.com/bl/sp"
@@ -65,6 +63,21 @@ class MemSource:
 
     def spans(self):
         return {"visits": (self.first, self.last), "ad_visits": (self.first, self.last), "orders": (self.first, self.orders_last), "spend": (self.first, self.last), "actuals": (self.first, self.last)}
+
+    def checkout_days(self, lo, hi):
+        return [{"day": d, "path": p, "champ": c, "shopify": s} for d in self._days(lo, hi) for p, c, s in (("/pages/try-beef-liver", 0, 30), ("/bl/sp", 20, 0))]
+
+    def product_spend_daily(self, lo, hi):
+        return [{"day": d, "product": p, "spend": s} for d in self._days(lo, hi) for _a, p, s, _r, _c in self.ADS]
+
+    def funnel_windows(self, lo, hi):
+        return [(lo, hi)]
+
+    def funnel(self, lo, hi):
+        r = lambda level, product, checkout, path, v, atc, ic, n: {"level": level, "product": product, "checkout": checkout, "path": path, "visitors": v, "atc": atc, "checkout_started": ic, "purchases": n}
+        return [r("product", "beef-liver", "", "", 480, None, None, 20), r("checkout", "beef-liver", "Shopify", "", 400, 40, 30, 16), r("checkout", "beef-liver", "CheckoutChamp", "", 100, None, 25, 5),
+                r("page", "beef-liver", "Shopify", "/pages/try-beef-liver", 400, 40, 30, 16), r("page", "beef-liver", "CheckoutChamp", "/bl/sp", 100, None, 25, 5),
+                r("total", "", "", "", 480, None, None, 20), r("paid", "", "Shopify", "", 480, None, None, 14), r("paid", "", "CheckoutChamp", "", 480, None, None, 6)]
 
     def unmatched_nc_revenue(self, lo, hi):
         return 123.0

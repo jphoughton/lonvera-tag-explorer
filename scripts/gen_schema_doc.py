@@ -58,7 +58,8 @@ MIGRATIONS = {"013": ROOT / "migrations" / "013_schema_comments_analytics.sql", 
               "279": ROOT / "migrations" / "279_meta_page_views.sql",
               "285": ROOT / "migrations" / "285_ad_family_line_tags.sql",
               "292": ROOT / "migrations" / "292_landing_page_view.sql",
-              "293": ROOT / "migrations" / "293_landing_ad_visits.sql"}
+              "293": ROOT / "migrations" / "293_landing_ad_visits.sql",
+              "294": ROOT / "migrations" / "294_landing_funnel.sql"}
 # the Test to scale views (created by migration 015, after 013 runs on a fresh database): they and their comments live in migration 015
 # (migration 016 turned them into tables and added the placements tables; 015's own comment section is frozen history)
 LATE_STAGE_MOVES = {f"public.{n}{b}" for n in ("creative_stage_moves", "creative_scaling_placements") for b in ("", "_upstack_nc", "_upstack_all")}
@@ -122,6 +123,7 @@ LATE_PERIODS = ("public.daily_story_periods",)                                # 
 LATE_FUNNELVIEW = ("public.funnel_daily",)                                    # comments live in migration 286
 LATE_LANDINGVIEW = ("public.page_visits_daily", "public.landing_new_orders")  # created by migration 292: tables and comments live there
 LATE_ADVISITS = ("public.page_ad_visits",)  # created by migration 293
+LATE_FUNNELS = ("public.landing_funnel", "public.page_checkout_daily")  # created by migration 294
 PROJ_GROUPS = {"proj_feeds", "proj_engine"}
 SCHEMAS = ("public", "analytics")
 KIND = {"r": "table", "p": "table", "v": "view", "m": "view"}
@@ -446,6 +448,8 @@ def scope_of(r: dict, d=None) -> str:
         return "199"
     if r["name"] in LATE_LANDINGVIEW:
         return "292"
+    if r["name"] in LATE_FUNNELS:
+        return "294"
     if r["name"] in LATE_ADVISITS:
         return "293"
     if r["name"] in LATE_PRODUCTS:
@@ -570,7 +574,7 @@ def catalog_sql(d=None) -> str:
 
 def migration_text(which: str, model: dict, d=None) -> str:
     """013, 015 and 190 keep their hand-written DDL (everything above COMMENTS_MARKER) and get the comment section rewritten; 191 is comments only."""
-    if which in ("013", "015", "016", "190", "192", "193", "196", "197", "199", "202", "203", "204", "205", "206", "207", "210", "220", "221", "230", "240", "242", "243", "245", "247", "249", "251", "253", "254", "255", "256", "274", "279", "285", "292", "293"):
+    if which in ("013", "015", "016", "190", "192", "193", "196", "197", "199", "202", "203", "204", "205", "206", "207", "210", "220", "221", "230", "240", "242", "243", "245", "247", "249", "251", "253", "254", "255", "256", "274", "279", "285", "292", "293", "294"):
         path = MIGRATIONS[which]
         if not path.exists():
             raise SystemExit(f"{path} must exist with its hand-written DDL and the comments marker before comments can be emitted")
@@ -642,7 +646,7 @@ def main(argv=None) -> int:
     g.add_argument("--write", action="store_true")
     g.add_argument("--check", action="store_true")
     g.add_argument("--problems", action="store_true")
-    g.add_argument("--comments", choices=("013", "015", "016", "190", "191", "192", "193", "196", "197", "199", "202", "203", "204", "205", "206", "207", "210", "220", "221", "230", "240", "242", "243", "245", "247", "249", "251", "253", "254", "255", "256", "274", "279", "285", "286", "287", "288", "292", "293", "all"))
+    g.add_argument("--comments", choices=("013", "015", "016", "190", "191", "192", "193", "196", "197", "199", "202", "203", "204", "205", "206", "207", "210", "220", "221", "230", "240", "242", "243", "245", "247", "249", "251", "253", "254", "255", "256", "274", "279", "285", "286", "287", "288", "292", "293", "294", "all"))
     g.add_argument("--catalog-sql", action="store_true")
     g.add_argument("--emit-migration", choices=sorted(MIGRATIONS))
     g.add_argument("--verify-live", action="store_true")

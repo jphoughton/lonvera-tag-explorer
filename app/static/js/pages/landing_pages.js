@@ -39,7 +39,8 @@ function tree(d) {
   [...d.products, ...d.unassigned, d.total].forEach(collect);
   const cols = COLS.filter(([k]) => all.some((r) => isNum(r[k])));        // a column with nothing in it for this range is left out
   const line = (r, id, depth) => {
-    const kids = r.rows && r.rows.length;
+    const shown = (r.rows || []).filter((c) => c.level !== 'page');        // page results are in their own card, on one source
+    const kids = shown.length;
     const name = kids ? h('button', { type: 'button', class: 'ldg-toggle', 'aria-expanded': String(open.has(id)), onclick: () => { if (open.has(id)) open.delete(id); else open.add(id); draw(); } },
       h('span', { class: 'ldg-chev', 'aria-hidden': 'true' }), h('span', null, r.label)) : h('span', { class: 'ldg-leaf' }, r.label);
     return h('tr', { 'data-level': r.level, class: `ldg-l${depth}` }, h('th', { class: 'labelcol', scope: 'row' }, name),
@@ -47,7 +48,7 @@ function tree(d) {
   };
   function draw() {
     const out = [];
-    const walk = (r, id, depth) => { out.push(line(r, id, depth)); if (open.has(id)) (r.rows || []).forEach((c, i) => walk(c, `${id}/${i}`, depth + 1)); };
+    const walk = (r, id, depth) => { out.push(line(r, id, depth)); if (open.has(id)) (r.rows || []).filter((c) => c.level !== 'page').forEach((c, i) => walk(c, `${id}/${i}`, depth + 1)); };
     d.products.forEach((p) => walk(p, p.slug, 0));
     d.unassigned.forEach((r) => out.push(line(r, r.key, 0)));
     out.push(line(d.total, 'total', 0));
@@ -55,11 +56,46 @@ function tree(d) {
   }
   draw();
   return scroller(h('table', { class: 'ldg-table', 'data-testid': 'landing-table' },
-    h('thead', null, h('tr', null, h('th', { class: 'labelcol', scope: 'col' }, 'Product, checkout, page'), cols.map(([, label]) => h('th', { class: 'num', scope: 'col' }, label)))), body));
+    h('thead', null, h('tr', null, h('th', { class: 'labelcol', scope: 'col' }, 'Product, checkout'), cols.map(([, label]) => h('th', { class: 'num', scope: 'col' }, label)))), body));
 }
 
-const breakdown = (d) => card('Breakdown', tree(d), [h('span', null, d.caption),
-  d.notes.map((t) => h('span', { 'data-testid': 'landing-nopage' }, ` ${t}`))], { 'data-testid': 'landing-breakdown' });
+const breakdown = (d) => card('Breakdown', tree(d), [h('span', null, `Actual orders. ${d.caption}`)], { 'data-testid': 'landing-breakdown' });
+
+const PAGE_COLS = [['spend', 'Spend', money], ['visitors', 'Visitors', int], ['atc', 'Add to cart', int], ['checkout_started', 'Checkout started', int],
+  ['purchases', 'New-customer purchases', int], ['cvr', 'Conversion', rate], ['cpa', 'CPA', money2]];
+
+function pageTable(f) {
+  const open = new Set(f.products.map((p) => p.slug));                      // products start open, checkouts closed
+  const body = h('tbody');
+  const line = (r, id, depth) => {
+    const name = r.rows && r.rows.length ? h('button', { type: 'button', class: 'ldg-toggle', 'aria-expanded': String(open.has(id)), onclick: () => { if (open.has(id)) open.delete(id); else open.add(id); draw(); } },
+      h('span', { class: 'ldg-chev', 'aria-hidden': 'true' }), h('span', null, r.label)) : h('span', { class: 'ldg-leaf' }, r.label);
+    return h('tr', { 'data-level': r.level, class: `ldg-l${depth}` }, h('th', { class: 'labelcol', scope: 'row' }, name),
+      PAGE_COLS.map(([k, , show]) => h('td', { class: 'num', 'data-k': k, title: (r.why && r.why[k]) || null }, show(r[k]) || DASH)));
+  };
+  function draw() {
+    const out = [];
+    const walk = (r, id, depth) => { out.push(line(r, id, depth)); if (open.has(id)) (r.rows || []).forEach((c, i) => walk(c, `${id}/${i}`, depth + 1)); };
+    f.products.forEach((p) => walk(p, p.slug, 0));
+    if (f.total) out.push(line(f.total, 'total', 0));
+    body.replaceChildren(...out);
+  }
+  draw();
+  return scroller(h('table', { class: 'ldg-table', 'data-testid': 'landing-pages-table' },
+    h('thead', null, h('tr', null, h('th', { class: 'labelcol', scope: 'col' }, 'Product, checkout, page'), PAGE_COLS.map(([, t]) => h('th', { class: 'num', scope: 'col' }, t)))), body));
+}
+
+function pages(d) {
+  const f = d.page_funnel;
+  if (!f.products.length) {
+    return card('Pages', h('div', { 'data-testid': 'landing-pages-empty' }, DASH), f.message || 'No page counts are loaded for this range yet.', { 'data-testid': 'landing-pages' });
+  }
+  const cover = f.coverage.map((c) => `${c.checkout} ${int(c.upstack)} of ${int(c.orders)} (${Math.round(c.share * 100)}%)`).join(', ');
+  const over = f.overlap && f.overlap.page_rows > f.overlap.people ? ` A buyer who saw two pages counts on both: page rows add to ${int(f.overlap.page_rows)}, all pages together are ${int(f.overlap.people)} people.` : '';
+  return card('Pages', pageTable(f), [h('span', { 'data-testid': 'landing-pages-caption' },
+    `Upstack, ${fmt.day(f.from)} to ${fmt.day(f.to)}. People; purchases are new customers buying any product within 1 day of the visit.${over}${cover ? ` Share of actual new-customer orders Upstack ties to a page: ${cover}.` : ''} CPA = ad spend placed on the page / purchases. Upstack gives no revenue per page.`)],
+  { 'data-testid': 'landing-pages' });
+}
 
 const DAILY = [['visitors', 'Visits', int], ['atc', 'Add to cart', int], ['orders', 'New orders', int], ['atc_rate', 'Add-to-cart rate', rate], ['cvr', 'Conversion rate', rate],
   ['revenue', 'New revenue', money], ['spend', 'Spend', money], ['cost_per_visitor', 'Cost per visitor', money2], ['cpa', 'CPA', money2]];
@@ -96,22 +132,24 @@ function daily(d) {
 const ARMS = [['shopify', 'Shopify'], ['champ', 'Checkout Champ']];
 const PROJ = [['visitors', 'Visitors', int], ['orders', 'Orders', int], ['cvr', 'Conversion', rate], ['aov', 'AOV', money2], ['cpa', 'Projected CPA', money2], ['roas', 'Projected ROAS', times]];
 
+const span = (x) => (x.days ? `${fmt.day(x.from)}${x.to === x.from ? '' : ` to ${fmt.day(x.to)}`} (${x.days} ${x.days === 1 ? 'day' : 'days'})` : DASH);
+
 function projection(d) {
   const p = d.checkout_projection;
-  const since = `${fmt.day(p.since)}`;
+  const asked = `${fmt.day(p.asked_from)} to ${fmt.day(p.asked_to)}`;
   if (!p.rows.length) {
-    return card('If all traffic went to one checkout', h('div', { 'data-testid': 'landing-projection-empty' }, DASH),
-      `Visits can be matched to a checkout from ${since} onward; earlier days mixed the two. Pick a range that includes ${since} or later.`, { 'data-testid': 'landing-projection' });
+    return card('If all traffic went to one checkout', h('div', { 'data-testid': 'landing-projection-empty' }, DASH), `No visits are loaded for ${asked}.`, { 'data-testid': 'landing-projection' });
   }
   const table = h('table', { class: 'ldg-table ldg-proj' },
-    h('thead', null, h('tr', null, h('th', { class: 'labelcol', scope: 'col' }, 'Product and checkout'), PROJ.map(([, t]) => h('th', { class: 'num', scope: 'col' }, t)))),
+    h('thead', null, h('tr', null, h('th', { class: 'labelcol', scope: 'col' }, 'Product and checkout'), h('th', { class: 'num', scope: 'col' }, 'Dates used'), PROJ.map(([, t]) => h('th', { class: 'num', scope: 'col' }, t)))),
     h('tbody', null, p.rows.map((r) => [
-      h('tr', { class: 'ldg-prod' }, h('th', { class: 'labelcol', scope: 'row' }, r.name), h('td', { colspan: String(PROJ.length), class: 'ldg-note' },
-        `${money2(r.cost_per_visitor) || DASH} per visitor${r.why ? ` · ${r.why}` : ''}`)),
-      ARMS.map(([k, label]) => h('tr', { class: 'ldg-l1', 'data-arm': k, 'data-slug': r.slug }, h('th', { class: 'labelcol', scope: 'row' }, label),
+      h('tr', { class: 'ldg-prod' }, h('th', { class: 'labelcol', scope: 'row' }, r.name), h('td', { colspan: String(PROJ.length + 1), class: 'ldg-note' },
+        `${money2(r.cost_per_visitor) || DASH} per visitor, ${span(r)}${r.why ? ` · ${r.why}` : ''}`)),
+      ARMS.map(([k, label]) => h('tr', { class: 'ldg-l1', 'data-arm': k, 'data-slug': r.slug }, h('th', { class: 'labelcol', scope: 'row' }, label), h('td', { class: 'num', 'data-k': 'dates' }, span(r[k])),
         PROJ.map(([f, , show]) => h('td', { class: 'num', 'data-k': f }, show(r[k][f]) || DASH))))])));
+  const short = p.from !== p.asked_from || p.to !== p.asked_to;
   return card('If all traffic went to one checkout', scroller(table),
-    `New customers only, ${fmt.day(p.from)} to ${fmt.day(p.to)} (matched from ${since}). Each checkout’s conversion rate and AOV, applied to the product’s cost per visitor. A dash means under 100 visits or no orders. Not a randomized test.`,
+    `Selected ${asked}${short ? `; visits are loaded for ${fmt.day(p.from)} to ${fmt.day(p.to)} only` : ''}. New customers only. A page’s checkout each day is the one its visitors reached; each row names the days it uses. A dash means under 100 visits or no orders. The two checkouts can cover different days and pages: not a randomized test.`,
     { 'data-testid': 'landing-projection' });
 }
 
@@ -171,7 +209,7 @@ export async function landingPagesPage(ctx) {
     h('div', { class: 'crumbrow' }, breadcrumbs([{ label: 'Overview', href: href('/', globalParams(p)) }, { label: 'Landing pages' }])),
     d ? [note(`${dayYear(d.range.from)} to ${dayYear(d.range.to)}`, { 'data-testid': 'landing-range' }), headline(d),
       d.warning ? h('div', { class: 'ldg-error', 'data-testid': 'landing-warning' }, d.warning) : null,
-      breakdown(d), projection(d), daily(d)] : failed(summary.error),
+      breakdown(d), pages(d), projection(d), daily(d)] : failed(summary.error),
     test.error ? failed(test.error) : testSection(test.data),
     routing(route.data)));
 }

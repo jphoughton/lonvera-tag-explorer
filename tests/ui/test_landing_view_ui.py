@@ -25,7 +25,6 @@ def test_headline_total_reconciles_and_table_expands(page):
     assert cell(page, "total", "spend").inner_text() == "$36,300" and cell(page, "total", "cpa").inner_text() == "$206.25" and cell(page, "total", "orders").inner_text() == "176"
     labels = page.locator("[data-testid=landing-table] tbody th.labelcol").all_inner_texts()
     assert "Google spend" in labels and "Orders with no page" not in labels
-    assert "no page evidence" in page.locator("[data-testid=landing-nopage]").inner_text()
     assert page.locator("[data-testid=landing-daily] thead th").count() == 23
     grain = page.locator("[data-testid=landing-grain]")
     grain.locator("[data-grain=month]").click()
@@ -33,16 +32,23 @@ def test_headline_total_reconciles_and_table_expands(page):
     grain.locator("[data-grain=day]").click()
     assert page.locator("[data-testid=landing-projection] tr[data-arm=champ]").count() >= 1
     assert head.locator("[data-k=cost_per_visitor]").count() == 1
-    assert page.locator("tr[data-level=page]").count() == 0
-    page.locator("tr[data-level=product] button").first.click()
-    page.locator("tr[data-level=checkout] button").first.click()
-    assert page.locator("tr[data-level=page]").count() >= 1
+    page.locator("[data-testid=landing-table] tr[data-level=product] button").first.click()
+    assert page.locator("[data-testid=landing-table] tr[data-level=page]").count() == 0
     heads = page.locator("[data-testid=landing-table] thead th").all_inner_texts()
     assert "Checkout started" not in heads and "Orders" in heads            # nothing in the column for the range: left out
     blank = page.locator("[data-testid=landing-table] tr[data-level=unassigned] td[data-k=orders]").first
     assert blank.inner_text() == "–"
-    assert "Orders with no page" in page.locator("[data-testid=landing-table]").inner_text() or page.locator("tr[data-level=checkout]").count() > 1
     assert page.locator("[data-testid=nav-landing-pages]").get_attribute("aria-current") == "page"
+
+
+def test_pages_card_shows_upstack_people(page):
+    goto(page)
+    table = page.locator("[data-testid=landing-pages-table]")
+    table.locator("tr[data-level=checkout] button").first.click()
+    assert table.locator("tr[data-level=page]").count() >= 1
+    assert table.locator("tr[data-level=total] td[data-k=purchases]").inner_text() == "20"
+    text = page.locator("[data-testid=landing-pages-caption]").inner_text()
+    assert "page rows add to 21" in text and "Share of actual new-customer orders" in text
 
 
 def test_test_card_and_routing_toggle(page):
