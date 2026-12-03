@@ -13,11 +13,13 @@ New-customer funnel, steps down, days / weeks / months across, by product and ch
 | Shopify sessions reached / completed checkout | ShopifyQL `FROM sessions SHOW sessions_that_reached_checkout, sessions_that_completed_checkout TIMESERIES day` | by hand (no login) |
 
 ## Definitions
-- Checkout Champ: tenant 6673, NEW_SALE orders by order_id, Eastern days, test cards excluded, true first orders only (no earlier approved sale for the customer id; returning buyers known only to Shopify are not visible), distinct customers. Product by funnel name, not address. Orders whose address moved to /upsell and express PayPal are kept.
+- Checkout Champ: tenant 6673, NEW_SALE orders by order_id, Eastern days, test cards excluded, first buyers only: no approved sale on an EARLIER, DIFFERENT order of the customer id (returning buyers known only to Shopify are not visible). The same order's own charge must not count as earlier: that mistake dropped about a third of the approved buyers on the first load (fixed 2026-12-03), distinct customers. Product by funnel name, not address. Orders whose address moved to /upsell and express PayPal are kept.
   Contact = order record exists; address = city stored; ZIP = postal code stored; charge tried = offer sale, billing cycle 1; approved = success; upsell tried / approved = upsale among approved.
   Own "reached" = distinct IP + browser with a checkout page, all products only.
 - Upstack people are counted per period as asked (they do not add across days), Pacific. "Reached" = a checkout page view. Never use the day-by-day trend view: it counts a person only on their first day of the range.
 - Coverage: source count / actual orders over the same days, flagged when more than 10 points under the middle of earlier columns (20 orders or more).
+
+Beef Liver and Vital Bull Upstack Champ rows are blank for periods starting before 2026-09-22 (shared /vb/checkout address).
 
 ## Not recorded
 Pay button click and card entry (both checkouts); a contact-submitted event of its own; Checkout Champ payment info (the Upstack event fires at page load); address and ZIP on Shopify. Shopify shipping and payment events undercount.

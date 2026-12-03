@@ -24,6 +24,7 @@ CLICK_PRODUCT = {"beef-liver": "Beef Liver", "vita-bull": "VitaBull", "boneflex"
 SLUG_OF = {"BeefLiver": "beef-liver", "VitaBull": "vita-bull", "Boneflex": "boneflex"}
 CHAMP_SOURCE, WEB_SOURCES = "322223865857", ("web", "3890849")
 COVERAGE_DROP, COVERAGE_MIN_ORDERS = 0.10, 20
+VB_PATH_SHARED_BEFORE = dt.date(2026, 9, 22)      # until about Sep 21 Beef Liver used /vb/checkout: Upstack's address-based checkout rows cannot separate the two products
 
 # key, stage, checkout the row belongs to ('all' rows show in every view), source, label, base row key for "% of previous" (None: no ratio), what the % is of, cost per
 ROWS = (
@@ -244,6 +245,12 @@ def payload(conn, args, today: dt.date | None = None) -> dict:
     for a, b in periods(grain, until):
         full = a + dt.timedelta(days=6) if grain == "week" else (a + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1) if grain == "month" else a
         cells = column(a, b, series, stored, uniques)
+        if product in ("beef-liver", "vita-bull") and a < VB_PATH_SHARED_BEFORE:
+            for key, spec in ((r[0], r) for r in ROWS):
+                if key in ("reached_champ", "shipping_champ"):
+                    cells[key] = {"v": None, "to": b, "pct": None, "cost": None}
+                elif spec[5] in ("reached_champ", "shipping_champ"):
+                    cells[key]["pct"] = None
         cols.append({"from": a.isoformat(), "to": b.isoformat(), "partial": b < full, "cells": cells,
                      "anchor_to": lambda key, to, a=a: total(series[DAILY[key]], a, to)})
     cov = coverage(cols)
