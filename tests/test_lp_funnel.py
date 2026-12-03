@@ -51,7 +51,7 @@ def test_totals_take_ratios_from_sums_and_today_is_left_out():
     every = got["tables"][0]["values"]
     assert every["spend"][-1] == 600 and every["cpa"] == [100.0, 125.0, 499.5, 120.0] and every["roas"][-1] == 0.75
     assert [m["label"] for m in got["metrics"]] == ["Spend", "Sessions", "Cost per session", "Add to carts", "Add to cart rate", "Cost per add to cart", "Checkout starts",
-                                                    "Session to checkout", "Add to cart to checkout", "Purchases", "Checkout to purchase", "Session to purchase", "CPA", "ROAS"]
+                                                    "Session to checkout", "Add to cart to checkout", "Purchases", "Checkout to purchase", "Session to purchase", "Average order value", "CPA", "ROAS"]
     assert got["tables"][1]["values"]["spend"] == [None, None, None, None] and (got["days_held"], got["days_in_range"]) == (2, 4)
     assert V.payload([], lo, hi, today)["columns"] == []
 
@@ -78,3 +78,11 @@ def test_checkout_split_places_spend_by_sessions_and_the_same_day_table_adds_up(
     assert [m["label"] for m in got["store"]["metrics"]][:4] == ["Spend", "Sessions, landing pages", "Sessions, other", "Sessions, all"]
     assert (s["cost_per_landing_session"][-1], s["cost_per_session"][-1]) == (2.13, 1.94)
     assert [c["name"] for c in got["tables"][0]["checkouts"]] == ["Shopify", "Checkout Champ", "No checkout identified"] and got["tables"][0]["checkouts"][1]["values"]["spend"][-1] == 40
+
+
+def test_weeks_and_months_sum_their_days_and_say_when_short():
+    days = [D(2026, 11, 30) + __import__("datetime").timedelta(days=i) for i in range(3)]
+    got = V.payload([row(d) for d in days], days[0], days[-1], days[-1], group="month")
+    assert [c.get("label") for c in got["columns"]] == ["Nov 2026 (1d)", "Dec 2026 (2d)", None]
+    spend = got["tables"][0]["values"]["spend"]
+    assert spend[1] == 2 * spend[0] and spend[2] == 3 * spend[0]

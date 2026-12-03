@@ -74,6 +74,23 @@ def _query(client, day: dt.date, measures: list[str], dimensions: list[str] | No
     return ((res[0].get("data") or {}).get("primary") or []) if res else []
 
 
+SOURCE_OF = {"shopify": "equals", "champ": "not_equals"}    # Shopify checkout orders have order source "web"; Checkout Champ's arrive under another
+
+
+def checkout_aov(client, day: dt.date) -> dict[str, float]:
+    """{shopify | champ: that day's new-customer order value of orders through that checkout, all products}; a checkout with no orders is left out."""
+    out = {}
+    for side, op in SOURCE_OF.items():
+        body = {"pixelId": client.pixel, "granularity": "day", "timezone": upstack_api.TIMEZONE, "dateRange": {"start": day.isoformat(), "end": day.isoformat()},
+                "measures": [{"measure": "orders.new_customer_total_aov"}], "filters": {"and": [{"field": "orders.source_name", "op": op, "value": "web"}]}}
+        res = client.post("/api/query", body, f"{day} aov {side}").get("results") or []
+        rows = ((res[0].get("data") or {}).get("primary") or []) if res else []
+        got = upstack_api.num(rows[0].get("orders.new_customer_total_aov")) if rows else 0
+        if got:
+            out[side] = round(got, 4)
+    return out
+
+
 def money(client, day: dt.date) -> tuple[dict[str, float], dict]:
     """({product: spend}, the day's store figures: tracked sessions, new customers, their revenue and order value)."""
     got = _query(client, day, ["channel.spend", "tracked.sessions", "orders.new_customers", "orders.new_customer_total_revenue", "orders.new_customer_total_aov"])
@@ -144,9 +161,10 @@ def share(spend: float, sessions: dict[str, int]) -> dict[str, float]:
     return {s: spend * n / total for s, n in sessions.items()} if total else {"none": spend}
 
 
-def split_day(funnels: lf.Funnels, day: dt.date, spend: dict, paths: dict, checkouts: lv.Checkouts, aov) -> list[tuple]:
+def split_day(funnels: lf.Funnels, day: dt.date, spend: dict, paths: dict, checkouts: lv.Checkouts, aov, by_checkout: dict | None = None) -> list[tuple]:
     """The funnel by checkout: per product, and all products over the union of paths (a session counts once) with the products' spend added up."""
     rows, every = [], dict.fromkeys(SIDES, 0.0)
+    value = lambda side: (by_checkout or {}).get(side, aov)          # the checkout's own order value; none and a checkout without orders: store-wide
     seen: dict[str, str] = {}
 
     decided = day >= UNNAMED_IS_SHOPIFY
@@ -174,11 +192,11 @@ def split_day(funnels: lf.Funnels, day: dt.date, spend: dict, paths: dict, check
         for side in sides_shown:
             every[side] += placed.get(side, 0.0)
             if product in PRODUCTS:
-                rows.append((day, product, side, round(placed.get(side, 0.0), 2), *got.get(side, (0, 0, 0, 0)), aov))
+                rows.append((day, product, side, round(placed.get(side, 0.0), 2), *got.get(side, (0, 0, 0, 0)), value(side)))
     union = by_side(paths[TOTAL], checkouts, day, fallback)
     for side in sides_shown:
         got = counts(funnels, day, TOTAL, union[side]) if union.get(side) else (0, 0, 0, 0)
-        rows.append((day, TOTAL, side, round(every[side], 2), *got, aov))
+        rows.append((day, TOTAL, side, round(every[side], 2), *got, value(side)))
     return rows
 
 
@@ -201,7 +219,7 @@ def pull_day(conn, funnels: lf.Funnels, rules, names, day: dt.date) -> dict[str,
     if not rows[0][3]:
         raise upstack_api.UpstackError(f"{day}: Upstack returned no sessions at all")
     return {"lp_funnel_daily": rows,
-            "lp_funnel_checkout_daily": split_day(funnels, day, spend, paths, checkouts_for(conn, day), aov),
+            "lp_funnel_checkout_daily": split_day(funnels, day, spend, paths, checkouts_for(conn, day), aov, checkout_aov(funnels.client, day)),
             "lp_store_daily": [(day, store["sessions_all"], rows[0][3], store["new_customers"], store["nc_revenue"], round(store["spend"], 2), aov)]}
 
 

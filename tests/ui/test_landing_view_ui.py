@@ -24,7 +24,7 @@ def test_one_table_for_all_and_one_per_product(page):
     assert total(page, "all", "spend") == "$22,000" and total(page, "all", "cpa") == "$200.00" and total(page, "boneflex", "roas") == "0.40"
     assert total(page, "beef-liver-champ", "spend") == "$11,000" and page.locator("[data-testid=landing-store] tbody tr").count() == 12
     names = page.locator("[data-testid=landing-funnel-all] tbody th").all_inner_texts()
-    assert names[0] == "Spend" and names[-2:] == ["CPA", "ROAS"] and len(names) == 14
+    assert names[0] == "Spend" and names[-2:] == ["CPA", "ROAS"] and len(names) == 15
     assert "Checkout Champ" in page.locator("[data-testid=landing-caption]").inner_text()
     assert page.locator("[data-testid=nav-landing-pages]").get_attribute("aria-current") == "page"
     routing = page.locator("[data-testid=landing-routing]")
@@ -45,6 +45,18 @@ def test_today_can_be_added_alone_or_hidden_and_funnels_sit_side_by_side(page):
     page.locator("[data-today=hide]").click()
     page.wait_for_function("() => document.querySelector('[data-testid=landing-funnel-all] thead')?.innerText.includes('Total')")
     assert "Today" not in heads() and len(heads()) == 9
+
+
+def test_columns_by_week_or_month(page):
+    goto(page)
+    page.locator("[data-group=week]").click()
+    heads = page.locator("[data-testid=landing-funnel-all] thead th")
+    page.wait_for_function("() => document.querySelector('[data-testid=landing-funnel-all] thead')?.innerText.includes('Wk Oct 19')")
+    assert heads.all_inner_texts() == ["Metric", "Wk Oct 12", "Wk Oct 19", "Wk Oct 26", "Wk Nov 2 (1d)", "Total"]
+    assert total(page, "all", "spend") == "$22,000"
+    page.locator("[data-group=month]").click()
+    page.wait_for_function("() => document.querySelector('[data-testid=landing-funnel-all] thead')?.innerText.includes('Oct 2026')")
+    assert heads.all_inner_texts() == ["Metric", "Oct 2026 (20d)", "Nov 2026 (2d)", "Total"]
 
 
 @pytest.mark.allow_errors

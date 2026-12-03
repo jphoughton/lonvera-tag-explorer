@@ -13,7 +13,7 @@ const STORE_START = new Set(['sessions_landing', 'new_customers', 'nc_per_sessio
 const failed = (e) => h('div', { class: 'ldg-error' }, `This section could not be loaded: ${e && e.message ? e.message : 'unknown error'}.`);
 
 function metricTable(d, metrics, values, testid, groups) {
-  const title = (c) => (c.key === 'total' ? 'Total' : c.partial ? 'Today' : fmt.day(c.key));
+  const title = (c) => (c.key === 'total' ? 'Total' : c.partial ? 'Today' : c.label || fmt.day(c.key));
   const cls = (c) => `num${c.key === 'total' ? ' ldg-total' : ''}${c.partial ? ' ldg-today' : ''}`;
   const table = h('table', { class: 'ldg-table', 'data-testid': testid },
     h('thead', null, h('tr', null, h('th', { class: 'labelcol', scope: 'col' }, 'Metric'), d.columns.map((c) => h('th', { class: cls(c), scope: 'col' }, title(c))))),
@@ -32,10 +32,16 @@ function pickColumns(d, mode) {
     tables: d.tables.map((t) => ({ ...t, values: cut(t.values), checkouts: t.checkouts.map((c) => ({ ...c, values: cut(c.values) })) })) };
 }
 
-function todayControl(p, mode, loaded) {
+function groupControl(p, group) {
+  const link = (key, label) => h('a', { class: 'seg', href: href('/landing-pages', { ...p, group: key === 'day' ? null : key }), 'data-group': key, 'aria-pressed': String(group === key) }, label);
+  return h('span', { class: 'segs', role: 'group', 'aria-label': 'Columns' }, link('day', 'Days'), link('week', 'Weeks'), link('month', 'Months'));
+}
+
+function todayControl(p, mode, loaded, group) {
   const link = (key, label) => h('a', { class: 'seg', href: href('/landing-pages', { ...p, today: key === 'include' ? null : key }), 'data-today': key, 'aria-pressed': String(mode === key) }, label);
   return h('div', { class: 'ldg-controls', 'data-testid': 'landing-today' },
-    h('span', { class: 'segs', role: 'group', 'aria-label': 'Today' }, link('include', 'Days + today'), link('only', 'Today only'), link('hide', 'Completed days')),
+    groupControl(p, group),
+    h('span', { class: 'segs', role: 'group', 'aria-label': 'Today' }, link('include', 'With today'), link('only', 'Today only'), link('hide', 'Completed days')),
     h('span', { class: 'ldg-note' }, loaded ? 'Today is so far, updated hourly, not in the total.' : 'No figures for today in this range yet.'));
 }
 
@@ -53,8 +59,8 @@ function funnels(all, p) {
   const mode = p.today === 'hide' || p.today === 'only' ? p.today : 'include';
   const d = pickColumns(all, mode);
   const short = d.days_held < d.days_in_range && mode !== 'only' ? ` Total covers the ${d.days_held} of ${d.days_in_range} days loaded.` : '';
-  if (!d.columns.length) return [todayControl(p, mode, loaded), h('section', { class: 'ldg-card', 'data-testid': 'landing-empty' }, 'No figures for today yet.')];
-  return [todayControl(p, mode, loaded),
+  if (!d.columns.length) return [todayControl(p, mode, loaded, all.group), h('section', { class: 'ldg-card', 'data-testid': 'landing-empty' }, 'No figures for today yet.')];
+  return [todayControl(p, mode, loaded, all.group),
     section('All traffic, same day', d, card('Store', d, d.store.metrics, d.store.values, 'landing-store', STORE_START, d.store.caption), 420),
     d.tables.map((t) => section(t.name, d, [t.checkouts.map((c) => card(c.name, d, d.metrics, c.values, `landing-funnel-${t.product}-${c.checkout}`, GROUP_START)),
       card('Both checkouts', d, d.metrics, t.values, `landing-funnel-${t.product}`, GROUP_START)])),
@@ -76,7 +82,7 @@ export async function landingPagesPage(ctx) {
   const settle = (q) => q.then((data) => ({ data }), (error) => ({ error }));
   const opt = { signal };
   const [summary, route] = await Promise.all([
-    settle(api('/api/landing-pages/summary', apiWindow(p), opt)),
+    settle(api('/api/landing-pages/summary', { ...apiWindow(p), group: p.group }, opt)),
     settle(api('/api/landing-pages/routing', {}, opt)),
   ]);
   if (!ctx.alive()) return;

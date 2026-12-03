@@ -544,7 +544,7 @@ def landing_pages_summary():
     conn = db.get_conn()
     meta = q.load_meta(conn)
     w = q.parse_window({k: request.args[k] for k in ("window", "from", "to") if k in request.args and request.args[k] is not None}, meta)
-    return jsonify(lpf.build(conn, w, meta))
+    return jsonify(lpf.build(conn, w, meta, group=request.args.get("group")))
 
 
 @bp.get("/api/landing-pages/routing")

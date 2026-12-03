@@ -6888,7 +6888,7 @@ GROUP BY 1 ORDER BY 1 DESC;
 | `atc` | integer | no | Of them, the ones that added to cart. |
 | `checkouts` | integer | no | Of them, Shopify checkout starts plus Checkout Champ checkout page views. |
 | `purchases` | integer | no | New customers who bought within 1 day of viewing a path of the group. |
-| `aov` | numeric(12,4) | yes | Store-wide new-customer order value of the day. |
+| `aov` | numeric(12,4) | yes | New-customer order value of the day for this checkout, all products (order source web = shopify, else champ); store-wide when that checkout had none. |
 | `loaded_at` | timestamptz | no | When the row was written. |
 
 ### public.lp_store_daily

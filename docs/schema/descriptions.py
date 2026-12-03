@@ -4425,7 +4425,7 @@ rel("public.lp_funnel_checkout_daily", group="upstack", kind="table",
           "spend": "The product's spend of the day times this group's share of its sessions; all: the products' added up (Vita Belle in).",
           "sessions": "Sessions that viewed a path of the group.", "atc": "Of them, the ones that added to cart.",
           "checkouts": "Of them, Shopify checkout starts plus Checkout Champ checkout page views.", "purchases": "New customers who bought within 1 day of viewing a path of the group.",
-          "aov": "Store-wide new-customer order value of the day.", "loaded_at": "When the row was written."})
+          "aov": "New-customer order value of the day for this checkout, all products (order source web = shopify, else champ); store-wide when that checkout had none.", "loaded_at": "When the row was written."})
 
 rel("public.lp_store_daily", group="upstack", kind="table",
     purpose="All traffic and all new customers of one day, not linked to each other, for the same-day table of /landing-pages.",
