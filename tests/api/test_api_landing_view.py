@@ -1,4 +1,4 @@
-"""/api/landing-pages/performance, /conversion, /routing and /test against the real schema (migration 292): the SQL runs, login is required, bad input is 400, and a redirect service that
+"""/api/landing-pages/summary, /routing and /test against the real schema (migrations 292, 293): the SQL runs, login is required, bad input is 400, and a redirect service that
 does not answer reads 'unavailable' (it is never called for real here)."""
 import datetime as dt
 
@@ -45,17 +45,10 @@ def redirect(monkeypatch):
     return docs
 
 
-def test_page_table_runs_on_the_real_schema(client, seeded):
-    d = client.get(f"/api/landing-pages/performance?from={seeded - dt.timedelta(days=6)}&to={seeded}").get_json()
-    row = next(r for r in d["rows"] if r["key"] == "/pages/try-beef-liver")
-    assert row["sessions"] == 700 and row["orders"] == 7 and row["aov"] == 59.0 and d["new_customers_only"]
-    assert d["coverage"]["orders_total"] == 7 and d["total"]["orders"] == 7
-
-
-@pytest.mark.parametrize("by", ["site", "checkout", "product", "page", "product_checkout", "product_page"])
-def test_conversion_runs_for_every_breakdown(client, seeded, by):
-    d = client.get(f"/api/landing-pages/conversion?by={by}&grain=day").get_json()
-    assert d["by"] == by and d["periods"] and d["rows"][-1]["key"] == "total" and len(d["sources"]) == 3
+def test_summary_runs_on_the_real_schema(client, seeded):
+    d = client.get(f"/api/landing-pages/summary?from={seeded - dt.timedelta(days=6)}&to={seeded}").get_json()
+    bl = next(p for p in d["products"] if p["slug"] == "beef-liver")
+    assert bl["orders"] == 7 and d["headline"]["visitors"] == 700 and len(d["daily"]) == d["range"]["days"]
 
 
 def test_routing_and_readout(client, seeded, redirect):
@@ -75,7 +68,7 @@ def test_bad_spend_is_400(client, redirect, q):
     assert client.get("/api/landing-pages/test?product=beef-liver&" + q).status_code == 400
 
 
-@pytest.mark.parametrize("path", ["performance", "conversion", "routing", "test"])
+@pytest.mark.parametrize("path", ["summary", "routing", "test"])
 def test_login_required(anon, path):
     assert anon.get("/api/landing-pages/" + path).status_code == 401
 
@@ -90,22 +83,29 @@ class Upstack:
 
     def post(self, path, body, label):
         a, b = body["dateRange"]["start"], body["dateRange"]["end"]
-        assert body["filters"]["and"][0]["value"] == ["page_view", "add_to_cart"] and body["dimensions"] == ["path", "event_name"]
-        return {"results": [{"data": {"primary": [r for r in self.rows if a <= r["dt"][:10] <= b]}}]}
+        ads = body["dimensions"] == ["utm_content", "path"]
+        assert body["filters"]["and"][0]["value"] == (["page_view"] if ads else ["page_view", "add_to_cart", "initiate_checkout"])
+        rows = [r for r in self.rows if a <= r["dt"][:10] <= b and ("utm_content" in r) == ads]
+        return {"results": [{"data": {"primary": rows}}]}
 
 
 def test_visits_pull_replaces_only_days_it_got_and_can_run_twice(seeded, pg):
     pg.execute("DELETE FROM page_visits_daily")
+    pg.execute("DELETE FROM page_ad_visits")
     pg.execute("INSERT INTO page_visits_daily (day, path, visits) VALUES ('2026-10-02', '/pages/old', 5), ('2026-10-01', '/pages/old', 7)")
     pg.commit()
     row = lambda event, n: {"dt": "2026-10-01T00:00:00", "path": "/pages/a", "event_name": event, "tracked.sessions": n}
-    client = Upstack([row("page_view", 40), row("add_to_cart", 4)])
+    ad = {"dt": "2026-10-01T00:00:00", "utm_content": "120000000000000001", "path": "/pages/a", "tracked.sessions": 12}
+    client = Upstack([row("page_view", 40), row("add_to_cart", 4), row("initiate_checkout", 2), ad])
     for _ in range(2):
         stats = V.run(pg, client, D(2026, 10, 1), D(2026, 10, 2))
         pg.commit()
-    assert stats["days_without_data"] == ["2026-10-02"]
-    got = pg.execute("SELECT day, path, visits, atc_visits FROM page_visits_daily ORDER BY day, path").fetchall()
-    assert [tuple(r) for r in got] == [(D(2026, 10, 1), "/pages/a", 40, 4), (D(2026, 10, 2), "/pages/old", 5, 0)]
+    assert stats["days_without_data"] == ["2026-10-02"] and stats["ad_rows"] == 1
+    got = pg.execute("SELECT day, path, visits, atc_visits, ic_visits FROM page_visits_daily ORDER BY day, path").fetchall()
+    assert [tuple(r) for r in got] == [(D(2026, 10, 1), "/pages/a", 40, 4, 2), (D(2026, 10, 2), "/pages/old", 5, 0, None)]
+    assert [tuple(r) for r in pg.execute("SELECT * FROM page_ad_visits").fetchall()] == [(D(2026, 10, 1), "120000000000000001", "/pages/a", 12)]
+    pg.execute("DELETE FROM page_ad_visits")
+    pg.commit()
 
 
 class Warehouse:

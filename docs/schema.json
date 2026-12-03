@@ -33886,6 +33886,62 @@
      "type": "timestamp with time zone",
      "nullable": false,
      "description": "When the row was written."
+    },
+    {
+     "name": "ic_visits",
+     "type": "integer",
+     "nullable": true,
+     "description": "Distinct sessions that started checkout on this address; NULL on rows loaded before migration 293."
+    }
+   ],
+   "examples": []
+  },
+  {
+   "name": "public.page_ad_visits",
+   "schema": "public",
+   "relation": "page_ad_visits",
+   "kind": "table",
+   "group": "upstack",
+   "purpose": "Visits per Meta ad and website page per day, used to place each ad's spend on pages (Landing pages view). Traffic only, no orders.",
+   "grain": "one row per (Pacific day, ad id, page path)",
+   "primary_key": [
+    "day",
+    "ad_id",
+    "path"
+   ],
+   "foreign_keys": [],
+   "source": "etl/page_visits.py: Upstack /api/query, distinct sessions by utm_content and path for page_view",
+   "refresh": "nightly on the etl service, trailing 14 days replaced",
+   "coverage": "from the first backfill",
+   "caveats": [
+    "Only visits whose utm_content is a Meta ad id; checkout and account addresses are not stored."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "day",
+     "type": "date",
+     "nullable": false,
+     "description": "Pacific day."
+    },
+    {
+     "name": "ad_id",
+     "type": "text",
+     "nullable": false,
+     "description": "Meta ad id."
+    },
+    {
+     "name": "path",
+     "type": "text",
+     "nullable": false,
+     "description": "Page path."
+    },
+    {
+     "name": "visits",
+     "type": "integer",
+     "nullable": false,
+     "description": "Distinct sessions."
     }
    ],
    "examples": []

@@ -1311,28 +1311,6 @@
    "summary": "One landing page: the full stored copy of its current version, the list of versions, and its top ads (window=7|30, top=<1..25>)."
   },
   {
-   "rule": "/api/landing-pages/conversion",
-   "methods": [
-    "GET"
-   ],
-   "kind": "api",
-   "endpoint": "api.landing_pages_conversion",
-   "auth": "signed-in session or API key",
-   "auth_exempt": false,
-   "summary": "Landing pages view, conversion section: new customers' orders against visits by=site|checkout|product|page|product_checkout|product_page, grain=day|week|month, with the previous"
-  },
-  {
-   "rule": "/api/landing-pages/performance",
-   "methods": [
-    "GET"
-   ],
-   "kind": "api",
-   "endpoint": "api.landing_pages_performance",
-   "auth": "signed-in session or API key",
-   "auth_exempt": false,
-   "summary": "Landing pages view (/landing-pages): per page the share of visits (Upstack pixel), first-checkout orders and average order value (Shopify order records), Meta spend of the ads"
-  },
-  {
    "rule": "/api/landing-pages/routing",
    "methods": [
     "GET"
@@ -1342,6 +1320,17 @@
    "auth": "signed-in session or API key",
    "auth_exempt": false,
    "summary": "Landing pages view, routing map: where each ad link sends new visitors, read from the redirect service (shop.lonvera.com/__routes). status is 'unavailable' when it does not answer."
+  },
+  {
+   "rule": "/api/landing-pages/summary",
+   "methods": [
+    "GET"
+   ],
+   "kind": "api",
+   "endpoint": "api.landing_pages_summary",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "Landing pages view (/landing-pages): blended headline (Meta + Google spend, actual new customers) and product -> checkout -> page rows, spend placed by where Upstack saw each ad's"
   },
   {
    "rule": "/api/landing-pages/test",

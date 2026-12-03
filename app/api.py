@@ -7,7 +7,7 @@ import re
 from flask import Blueprint, Response, current_app, g, jsonify, request, send_file
 from werkzeug.datastructures import MultiDict
 
-from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, landing_view as lpv, landing_conversion as lpc, landing_test as lpt, live as lv, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, funnel as fnl, queries as q, scale_views as sv, trends as trn
+from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, landing_view as lpv, landing_test as lpt, live as lv, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, funnel as fnl, queries as q, scale_views as sv, trends as trn
 
 bp = Blueprint("api", __name__)
 
@@ -531,21 +531,14 @@ def landing_pages():
     return jsonify(lpg.list_pages(db.get_conn(), request.args))
 
 
-@bp.get("/api/landing-pages/performance")
-def landing_pages_performance():
-    """Landing pages view (/landing-pages): per page the share of visits (Upstack pixel), first-checkout orders and average order value (Shopify order records), Meta spend of the ads
-    linking to it and Upstack new-customer ROAS, for window / from / to and product=<slug>. Unmatched spend and orders are their own rows. See app/landing_view.py and docs/LANDING_PAGES.md."""
+@bp.get("/api/landing-pages/summary")
+def landing_pages_summary():
+    """Landing pages view (/landing-pages): blended headline (Meta + Google spend, actual new customers) and product -> checkout -> page rows, spend placed by where Upstack saw each ad's
+    visits land, for window / from / to. See app/landing_view.py and docs/LANDING_PAGES.md."""
     conn = db.get_conn()
     meta = q.load_meta(conn)
     w = q.parse_window({k: request.args[k] for k in ("window", "from", "to") if k in request.args and request.args[k] is not None}, meta)
-    return jsonify(lpv.build(lpv.DbSource(conn), w, meta, _arg("product")))
-
-
-@bp.get("/api/landing-pages/conversion")
-def landing_pages_conversion():
-    """Landing pages view, conversion section: new customers' orders against visits by=site|checkout|product|page|product_checkout|product_page, grain=day|week|month, with the previous
-    period and a trend (row=<key> picks the trend's row; product=<slug> filters). Blank where a rate cannot be computed. See app/landing_conversion.py and docs/LANDING_PAGES.md."""
-    return jsonify(lpc.build(lpv.DbSource(db.get_conn()), _arg("by") or "product", _arg("grain") or "week", _arg("row"), _arg("product")))
+    return jsonify(lpv.build(lpv.DbSource(conn), w, meta))
 
 
 @bp.get("/api/landing-pages/routing")
