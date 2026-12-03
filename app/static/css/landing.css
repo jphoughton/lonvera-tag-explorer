@@ -32,3 +32,10 @@
 .ldg-charts h4 { margin: 0 0 4px; font-size: 12.5px; }
 .ldg-chart { position: relative; height: 200px; }
 details.ldg-more { margin: 6px 0; font-size: 12.5px; }
+
+.ldg-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 12px 0; }
+.ldg-big { font-size: 24px; font-weight: 600; }
+.ldg-scroll { overflow-x: auto; max-width: 100%; }
+.ldg-toggle { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.ldg-l1 .labelcol { padding-left: 24px; }
+.ldg-l2 .labelcol { padding-left: 44px; }

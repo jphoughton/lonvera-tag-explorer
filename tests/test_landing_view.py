@@ -1,11 +1,10 @@
-"""Landing pages: page keys, the two nightly pulls (visits, new customers' orders), and the pure payload builders: the page table (app/landing_view.py), the conversion rate section
-(app/landing_conversion.py) and the checkout test readout (app/landing_test.py). All rows are made up."""
+"""Landing pages: page keys, the two nightly pulls (visits, new customers' orders), and the pure payload builders: the page table (app/landing_view.py) and the checkout test readout (app/landing_test.py). All rows are made up."""
 import datetime as dt
 from pathlib import Path
 
 import pytest
 
-from app import landing_conversion as C, landing_test as T, landing_view as M, queries as q
+from app import landing_test as T, landing_view as M, queries as q
 from etl import landing_orders as LO, page_paths as P, page_visits as V
 
 D = dt.date
@@ -21,16 +20,12 @@ def order(day, checkout="Shopify", total=50.0, path=None, tag=None, content=None
 
 
 class Src:
-    """Per day over [first, last]: the visits, orders and ad rows given."""
+    """Per day over [first, last]: the visits and ad rows given; orders as listed. 10 new customers, $600 revenue and $20 of Google spend a day."""
 
-    def __init__(self, first=D(2026, 11, 1), last=D(2026, 11, 7), visits=None, orders=(), ads=(), links=None, orders_first=None, orders_last=None):
+    def __init__(self, first=D(2026, 11, 1), last=D(2026, 11, 7), visits=None, orders=(), ads=(), links=None, orders_first=None, orders_last=None, ad_visits=()):
         self.first, self.last, self.orders_first, self.orders_last = first, last, orders_first or first, orders_last or last
-        self.v = visits or {}
-        self.o = list(orders)
-        self.a = list(ads)
-        self.links = links if links is not None else [{"ad_id": A1, "url": TRY, "product": "beef-liver"}, {"ad_id": A2, "url": SP, "product": "beef-liver"},
-                                                      {"ad_id": A3, "url": AGE, "product": "boneflex"}, {"ad_id": A4, "url": TRY, "product": "beef-liver"},
-                                                      {"ad_id": A4, "url": SP, "product": "beef-liver"}]
+        self.v, self.o, self.a, self.av = visits or {}, list(orders), list(ads), list(ad_visits)
+        self.links = links if links is not None else [{"ad_id": A1, "url": TRY, "product": "beef-liver"}, {"ad_id": A2, "url": SP, "product": "beef-liver"}]
 
     def _days(self, lo, hi):
         return [self.first + dt.timedelta(days=i) for i in range((self.last - self.first).days + 1) if lo <= self.first + dt.timedelta(days=i) <= hi]
@@ -41,27 +36,25 @@ class Src:
     def ad_links(self):
         return self.links
 
-    def ad_daily(self, lo, hi):
-        return [{"day": d, "ad_id": a, "product": p, "spend": s, "up_spend": s, "nc_revenue": rev, "new_customers": n} for d in self._days(lo, hi) for a, p, s, rev, n in self.a]
-
     def ad_spend(self, lo, hi):
         n = len(self._days(lo, hi))
-        return [{"ad_id": a, "product": p, "spend": s * n, "up_spend": s * n, "nc_revenue": rev * n, "new_customers": c * n} for a, p, s, rev, c in self.a]
+        return [{"ad_id": a, "product": p, "spend": s * n} for a, p, s, _r, _c in self.a]
 
-    def ads(self, ids, names):
-        return [{"ad_id": i, "ad_name": "Hook", "adset_id": "900", "adset_name": "Set A"} for i in ids]
+    def ad_visits(self, lo, hi):
+        return [{"ad_id": a, "path": p, "visits": n} for a, p, n in self.av]
+
+    def daily(self, lo, hi):
+        return [{"day": d, "meta_spend": sum(a[2] for a in self.a), "google_spend": 20.0, "new_customers": 10, "revenue": 600.0} for d in self._days(lo, hi)]
 
     def orders(self, lo, hi):
         return [o for o in self.o if lo <= o["order_date"] <= hi]
 
     def visits(self, lo, hi):
-        return [{"day": d, "path": p, "visits": n, "atc_visits": n // 10} for d in self._days(lo, hi) for p, n in self.v.items()]
+        return [{"day": d, "path": p, "visits": n, "atc_visits": n // 10, "ic_visits": 3 if p.endswith("checkout") else 0} for d in self._days(lo, hi) for p, n in self.v.items()]
 
     def spans(self):
-        return {"visits": (self.first, self.last), "orders": (self.orders_first, self.orders_last), "spend": (self.first, self.last)}
-
-    def unmatched_nc_revenue(self, lo, hi):
-        return 12.5
+        return {"visits": (self.first, self.last), "ad_visits": (self.first, self.last), "actuals": (self.first, self.last), "orders": (self.orders_first, self.orders_last),
+                "spend": (self.first, self.last)}
 
 
 # ------------------------------------------------------------------------------------------------- keys and pulls
@@ -78,8 +71,10 @@ def test_page_keys_normalise_and_private_addresses_are_never_kept():
 def test_visit_rows_are_keyed_added_and_stripped_of_private_paths():
     row = lambda path, event, n: {"dt": "2026-12-01T00:00:00.000", "path": path, "event_name": event, "tracked.sessions": n}
     got = V.shape([row("/pages/a", "page_view", 30), row("/pages/A/", "page_view", 2), row("/pages/a", "add_to_cart", 4), row("/checkouts/xyz", "page_view", 9),
-                   row("/pages/only-cart", "add_to_cart", 3), row("/b", "page_view", 0), row("/pages/a", "purchase", 5)])
-    assert got == {(D(2026, 12, 1), "/pages/a"): [32, 4]}
+                   row("/pages/only-cart", "add_to_cart", 3), row("/pages/a", "initiate_checkout", 2), row("/b", "page_view", 0), row("/pages/a", "purchase", 5)])
+    assert got == {(D(2026, 12, 1), "/pages/a"): [32, 4, 2]}
+    ad = lambda content, path, n: {"dt": "2026-12-01T00:00:00", "utm_content": content, "path": path, "tracked.sessions": n}
+    assert V.shape_ads([ad(A1, "/pages/a", 5), ad(A1, "/pages/A/", 1), ad("None", "/pages/a", 9), ad(A1, "/checkouts/x", 4)]) == {(D(2026, 12, 1), A1, "/pages/a"): 6}
     assert V.chunks(D(2026, 11, 1), D(2026, 11, 10)) == [(D(2026, 11, 1), D(2026, 11, 7)), (D(2026, 11, 8), D(2026, 11, 10))]
 
 
@@ -114,118 +109,55 @@ def test_nightly_scripts_have_the_nonfatal_landing_steps():
     assert "python -m etl.landing_orders || echo" in (ROOT / "scripts" / "deploy" / "run_feeds.sh").read_text()
 
 
-# ------------------------------------------------------------------------------------------------- page table
-
-def test_ad_tags_place_a_checkout_champ_order_only_when_unambiguous():
-    src = Src()
-    rules = M.PageRules(src.ad_links(), NAMES)
-
-    class Ads:
-        def ads(self, ids, names):
-            ad = lambda i, s="900", n="Set A": {"ad_id": i, "ad_name": "Hook", "adset_id": s, "adset_name": n}
-            return [ad(A1), ad(A2, "901", "Set B"), ad(A4, "902", "Set C")]
-
-    day = D(2026, 11, 1)
-    orders = [order(day, "CheckoutChamp", content=c, term=t) for c, t in ((A2, "900"), ("900", A1), ("Hook", "901"), ("Hook", None), (A4, None), (None, None))]
-    tags = M.AdTags(Ads(), rules, orders)
-    assert [tags.page(o) for o in orders] == ["/bl/sp", "/pages/try-beef-liver", "/bl/sp", None, None, None]
-
-
-def page_src(**kw):
-    ads = [(A1, "beef-liver", 100.0, 50.0, 1.0), (A2, "beef-liver", 50.0, 60.0, 1.0), (A5, "vita-bull", 10.0, 0.0, 0.0), (A4, "beef-liver", 5.0, 1.0, 0.0)]
-    day = D(2026, 11, 2)
-    orders = [order(day, total=100.0, path="/pages/try-beef-liver", tag="a"), order(day, total=50.0, path="/pages/try-beef-liver"), order(day, total=20.0, path="/pages/contact", product="VitaBull"),
-              order(day, total=30.0), order(day, "CheckoutChamp", total=90.0, content=A2), order(day, "CheckoutChamp", total=70.0)]
-    return Src(visits={"/pages/try-beef-liver": 80, "/bl/sp": 20, "/pages/lovin-vita-bull": 10, "/pages/contact": 99}, orders=orders, ads=ads, **kw)
-
+# ------------------------------------------------------------------------------------------------- the view
 
 META = q.DataMeta(daily_start=D(2026, 5, 6), data_through=D(2026, 11, 7), impressions_from=D(2026, 5, 6))
 WINDOW = q.parse_window({"from": "2026-11-01", "to": "2026-11-07"}, META)
+PAGE = "/pages/try-beef-liver"
 
 
-def by_key(rows):
-    return {r["key"]: r for r in rows}
+def view_src(**kw):
+    day = D(2026, 11, 2)
+    ads = [(A1, "beef-liver", 100.0, 0, 0), (A2, "beef-liver", 40.0, 0, 0), (A5, "vita-bull", 10.0, 0, 0)]
+    orders = [order(day, total=100.0, path=PAGE), order(day, total=50.0, path=PAGE), order(day, total=30.0), order(day, "CheckoutChamp", total=90.0, content=A2),
+              order(day, "CheckoutChamp", total=70.0, content=A1)]
+    return Src(visits={PAGE: 80, "/bl/sp": 20, "/bl/checkout": 60}, orders=orders, ads=ads, ad_visits=[(A1, PAGE, 3), (A1, "/bl/sp", 1)], **kw)
 
 
-def test_page_table_places_spend_orders_and_visits_and_keeps_the_rest_apart():
-    d = M.build(page_src(), WINDOW, META)
-    r = by_key(d["rows"])
-    try_page = r["/pages/try-beef-liver"]
-    assert try_page["sessions"] == 560 and try_page["orders"] == 2 and try_page["aov"] == 75.0 and try_page["spend"] == 700.0 and try_page["nc_roas"] == 0.5 and try_page["cpa"] == 100.0
-    assert "1 of 2 orders arrived through" in try_page["note"]
-    assert r["/bl/sp"]["orders"] == 1 and r["/bl/sp"]["aov"] == 90.0 and r["/bl/sp"]["spend"] == 350.0
-    assert r["/pages/lovin-vita-bull"]["orders"] == 0 and r["/pages/lovin-vita-bull"]["aov"] is None and r["/pages/lovin-vita-bull"]["spend"] is None
-    assert r[M.NO_DESTINATION]["spend"] == 70.0 and r[M.NO_DESTINATION]["orders"] is None and r[M.MANY_DESTINATIONS]["spend"] == 35.0
-    assert r[M.OTHER_PAGE]["orders"] == 1 and r[M.NO_PAGE]["orders"] == 2 and "/pages/contact" not in r
-    assert d["total"]["spend"] == 1155.0 and d["total"]["orders"] == 6 and d["coverage"]["spend_on_page"] == 1050.0
-    assert d["coverage"]["orders_on_page"] == 3 and d["coverage"]["orders_total"] == 6
+def test_headline_is_blended_actuals_and_the_total_matches():
+    d = M.build(view_src(), WINDOW, META)
+    h = d["headline"]
+    assert h["spend"] == 1190.0 and h["new_customers"] == 70 and h["cpa"] == 17.0 and h["revenue"] == 4200.0 and h["roas"] == round(4200 / 1190, 2)
+    assert h["visitors"] == 700 and h["cost_per_visitor"] == 1.7
+    assert d["total"]["spend"] == h["spend"] and d["total"]["cpa"] == h["cpa"] and d["total"]["roas"] == h["roas"] and d["total"]["orders"] == 70
+    assert round(sum(r["spend"] or 0 for r in d["products"] + d["unassigned"]), 2) == h["spend"]
+    assert sum(r["orders"] or 0 for r in d["products"] + d["unassigned"]) == 70
 
 
-def test_page_table_blank_before_orders_are_loaded_and_product_filter():
-    d = M.build(page_src(orders_first=D(2026, 12, 1)), WINDOW, META)
-    assert by_key(d["rows"])["/pages/try-beef-liver"]["orders"] is None and d["coverage"]["orders_loaded"] is False
-    only = M.build(page_src(), WINDOW, META, "vita-bull")
-    assert set(by_key(only["rows"])) == {"/pages/lovin-vita-bull", M.NO_DESTINATION, M.OTHER_PAGE}
+def test_spend_follows_visits_and_orders_are_never_traced_to_ads():
+    d = M.build(view_src(), WINDOW, META)
+    bl = next(p for p in d["products"] if p["slug"] == "beef-liver")
+    assert bl["spend"] == 980.0 and bl["orders"] == 5 and bl["cpa"] == 196.0 and bl["atc"] == 112 and bl["checkout_started"] == 21 and bl["cost_per_visitor"] == 1.4
+    groups = {c["label"]: c for c in bl["rows"]}
+    shop, champ = groups["Shopify"], groups["Checkout Champ"]
+    assert shop["orders"] == 3 and champ["orders"] == 2 and shop["spend"] == 525.0 and champ["spend"] == 175.0 and groups[M.NO_VISIT]["spend"] == 280.0
+    page = next(r for r in shop["rows"] if r["key"] == PAGE)
+    assert page["orders"] == 2 and page["aov"] == 75.0 and page["cpa"] == 262.5 and page["visitors"] == 560 and page["cost_per_visitor"] == 0.94
+    cc_page = next(r for r in champ["rows"] if r["key"] == "/bl/sp")
+    assert cc_page["orders"] is None and cc_page["cpa"] is None and "carry no page" in cc_page["why"]["cpa"]
+    assert [r["orders"] for r in champ["rows"] if r["key"] == "no_page"] == [2] and d["orders_without_page"] == 68
+    assert next(p for p in d["products"] if p["slug"] == "vita-bull")["rows"][-1]["label"] == M.NO_VISIT
 
 
-# ------------------------------------------------------------------------------------------------- conversion rate
-
-def conv_src():
-    """Two whole weeks (Mon Nov 2 - Sun Nov 15). Each day: 100 visits to the try page, 50 to the Checkout Champ page; one online order on the try page, one Checkout Champ order from the
-    shop page's ad, one online order with no page."""
-    first, last = D(2026, 11, 2), D(2026, 11, 15)
-    days = [first + dt.timedelta(days=i) for i in range(14)]
-    orders = [o for d in days for o in (order(d, total=60.0, path="/pages/try-beef-liver"), order(d, "CheckoutChamp", total=90.0, content=A2), order(d, total=10.0))]
-    return Src(first=first, last=D(2026, 11, 16), visits={"/pages/try-beef-liver": 100, "/bl/sp": 50}, orders=[*orders, order(D(2026, 11, 16), total=1.0)],
-               ads=[(A1, "beef-liver", 100.0, 50.0, 1.0), (A2, "beef-liver", 50.0, 60.0, 1.0), (A5, "vita-bull", 10.0, 0.0, 0.0)])
-
-
-def test_buckets_are_whole_periods():
-    assert C.complete_buckets(D(2026, 11, 3), D(2026, 11, 17), "week") == [(D(2026, 11, 2), D(2026, 11, 8)), (D(2026, 11, 9), D(2026, 11, 15))]
-    assert C.complete_buckets(D(2026, 10, 15), D(2026, 11, 30), "month") == [(D(2026, 10, 1), D(2026, 10, 31)), (D(2026, 11, 1), D(2026, 11, 30))]
-
-
-def test_conversion_by_product_counts_both_checkouts_and_keeps_the_unplaced_apart():
-    d = C.build(conv_src(), "product", "week")
-    assert d["periods"]["current"] == {"from": "2026-11-09", "to": "2026-11-15"} and d["periods"]["previous"] == {"from": "2026-11-02", "to": "2026-11-08"}
-    r = by_key(d["rows"])
-    bl = r["beef-liver"]["current"]
-    assert bl["visits"] == 1050 and bl["orders"] == 14 and bl["cvr"] == round(14 / 1050, 4) and bl["aov"] == 75.0 and bl["spend"] == 1050.0 and bl["cpa"] == 75.0
-    assert r[C.U_OTHER]["current"]["orders"] == 7 and r[C.U_OTHER]["current"]["visits"] is None and r[C.U_OTHER]["current"]["cvr"] is None
-    assert r[C.TOTAL]["current"]["orders"] == 21 and r[C.TOTAL]["current"]["spend"] == 1120.0 and r[C.TOTAL]["current"]["cvr"] is None
-
-
-def test_conversion_by_checkout_shows_orders_but_never_a_rate():
-    d = C.build(conv_src(), "checkout", "week")
-    r = by_key(d["rows"])
-    for key in ("Shopify", "CheckoutChamp"):
-        assert r[key]["current"]["orders"] > 0 and r[key]["current"]["visits"] is None and r[key]["current"]["cvr"] is None and r[key]["current"]["spend"] is None and r[key]["why"]
-    assert r[C.U_SPEND]["current"]["spend"] == 1120.0 and r[C.ALL]["current"]["visits"] == 1050 and r[C.ALL]["current"]["spend"] is None and r[C.TOTAL]["current"]["spend"] == 1120.0
-
-
-def test_conversion_by_page_and_site_leaves_checkout_champ_pages_blank():
-    r = by_key(C.build(conv_src(), "page", "week")["rows"])
-    assert r["/pages/try-beef-liver"]["current"]["cvr"] == 0.01 and r["/bl/sp"]["current"]["orders"] is None and r["/bl/sp"]["current"]["visits"] == 350 and r["/bl/sp"]["why"] == C.WHY_CHAMP_PAGE
-    assert r[C.U_CHAMP]["current"]["orders"] == 7 and r[C.U_SPEND]["current"]["spend"] == 70.0
-    assert r[C.ALL]["current"]["spend"] + r[C.U_SPEND]["current"]["spend"] == r[C.TOTAL]["current"]["spend"]             # spend adds up
-    s = by_key(C.build(conv_src(), "site", "week")["rows"])
-    assert s["lonvera.com"]["current"]["cvr"] == 0.01 and s["shop.lonvera.com"]["current"]["cvr"] is None and s["shop.lonvera.com"]["current"]["spend"] == 350.0
-
-
-def test_a_lonvera_page_that_also_sold_through_checkout_champ_has_no_rate():
-    src = conv_src()
-    src.o.append(order(D(2026, 11, 10), "CheckoutChamp", content=A1))
-    r = by_key(C.build(src, "page", "week")["rows"])
-    assert r["/pages/try-beef-liver"]["current"]["cvr"] is None and r["/pages/try-beef-liver"]["current"]["orders"] == 7 and r["/pages/try-beef-liver"]["why"] == C.WHY_MIXED
-    assert r["/pages/try-beef-liver"]["previous"]["cvr"] == 0.01
-
-
-def test_trend_is_blank_before_a_source_starts_and_never_zero():
-    src = conv_src()
-    src.orders_first = D(2026, 11, 9)
-    t = C.build(src, "product", "week", row="beef-liver")["trend"]
-    assert t["key"] == "beef-liver" and [p["orders"] for p in t["points"]] == [None, 14] and t["points"][0]["visits"] == 1050 and t["points"][0]["cvr"] is None
-    assert C.build(Src(visits={}, orders=()), "product", "month")["periods"] is None
+def test_daily_columns_and_partial_visit_coverage():
+    d = M.build(view_src(), WINDOW, META)
+    day = d["daily"][0]
+    assert len(d["daily"]) == 7 and day["visitors"] == 100 and day["atc"] == 16 and day["orders"] == 10 and day["spend"] == 170.0
+    assert day["cvr"] == 0.1 and day["atc_rate"] == 0.16 and day["cost_per_visitor"] == 1.7 and day["cpa"] == 17.0
+    src = view_src()
+    src.spans = lambda: {**Src.spans(src), "visits": (D(2026, 11, 4), D(2026, 11, 7))}
+    part = M.build(src, WINDOW, META)
+    assert part["headline"]["visitors"] is None and part["headline"]["cost_per_visitor"] is None and "not loaded for every day" in part["warning"]
 
 
 # ------------------------------------------------------------------------------------------------- checkout test
@@ -279,7 +211,7 @@ def readout_src():
     return Src(first=D(2026, 12, 1), last=D(2026, 12, 4), orders_last=D(2026, 12, 5), orders=[*orders, order(D(2026, 12, 5), total=1.0)], ads=[(A2, "beef-liver", 1000.0, 500.0, 5.0)], links=links)
 
 
-def test_readout_variants_projection_matching_and_contamination():
+def test_readout_variants_projection_and_matching():
     d = T.build_test(readout_src(), ROUTES, visitors([D(2026, 12, 3), D(2026, 12, 4)]), D(2026, 12, 6))
     assert d["through"] == "2026-12-04" and d["days"] == 2 and d["message"] is None
     p = d["products"][0]
@@ -290,7 +222,6 @@ def test_readout_variants_projection_matching_and_contamination():
     assert shop["visitors"] == 180 and shop["orders"] == 12
     assert v["Shopify page lonvera.com/pages/try-beef-liver-s (tag t)"]["visitors"] == 20 and v["Shopify page lonvera.com/pages/landing-a (tag b)"]["visitors"] == 104
     assert p["comparison"]["verdict"] == "Too early"
-    assert p["contamination"] == {"champ_orders": 44, "from_test_link": 40, "from_other_pages": 2, "unknown": 2}
     assert p["matching"] == {"online_orders": 16, "with_landing_address": 14, "with_tag": 12, "counted_for_shopify": 12, "on_test_pages": 14, "on_test_pages_tagged": 12}
     rows = {r["page"]: r for r in p["projection"]["rows"]}
     cc = rows["shop.lonvera.com/bl/sp"]

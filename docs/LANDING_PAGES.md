@@ -69,35 +69,28 @@ API: `GET /api/landing-pages?window=7|30&top=5` (pages ordered by spend, each wi
 
 # The Landing pages view (`/landing-pages`)
 
-New customers only: orders, revenue, average order value, conversion rate, cost per new customer (CPA) and return on ad spend (ROAS) count a customer's first order. Navigation: Performance, then Landing pages.
+New customers only. No customer, order or revenue is traced to an ad. Navigation: Performance, then Landing pages.
+
+The page: a date picker (opens on 7 days); headline spend, new customers, CPA, cost per visitor, revenue, ROAS; one collapsible table product, checkout, page; a day-by-day table (days as columns); a checkout test card per product; link routing behind "Where traffic goes".
 
 | Section | API | Code |
 |---|---|---|
+| Headline, table, by day | `GET /api/landing-pages/summary?window=\|from&to` | `app/landing_view.py` |
+| Checkout test (from 2026-12-02 17:36 Pacific) | `GET /api/landing-pages/test` | `app/landing_test.py` |
 | Routing map | `GET /api/landing-pages/routing` | `app/landing_test.py` |
-| Checkout test (Checkout Champ against Shopify, from 2026-12-02 17:36 Pacific) | `GET /api/landing-pages/test?product=&spend=` | `app/landing_test.py` |
-| Page table | `GET /api/landing-pages/performance?window=\|from&to&product=` | `app/landing_view.py` |
-| Conversion rate, previous period, trends | `GET /api/landing-pages/conversion?by=&grain=&row=&product=` | `app/landing_conversion.py` |
 
-## Sources
+## Sources and rules
 
-| Figure | Source | Table / address | Job (service) |
-|---|---|---|---|
-| Visits, add-to-cart visits | Upstack pixel, distinct sessions by path | `page_visits_daily` | `etl.page_visits` (etl, nightly, trailing 14 days) |
-| New customers' orders, revenue, page, redirect tag, ad tags | ExpandFi warehouse `shopify_orders`, first order per customer | `landing_new_orders` | `etl.landing_orders` (feeds, nightly, trailing 14 days) |
-| Which page each ad links to | Meta ad creatives, posts, previews | `landing_page_ads`, `landing_pages` | `etl.landing_pages --no-pages` (etl, nightly) |
-| Meta spend, Upstack new-customer revenue and new customers | existing | `analytics.meta_ad_daily` | existing |
-| Redirect shares | `shop.lonvera.com/__routes` | read when the page is opened | none |
-| New visitors per split variant | `shop.lonvera.com/__visitors` (from 2026-12-02 only) | read when the page is opened | none |
+| Figure | Source |
+|---|---|
+| Headline new customers and revenue | `analytics.orders_daily` |
+| Headline spend | `analytics.meta_ad_daily` plus `google_daily` |
+| Product and checkout orders and revenue | `landing_new_orders` (by product bought, by checkout used) |
+| Page orders | online store orders by the page the visit began on. Checkout Champ orders carry no page: they are "Orders with no page" |
+| Visits, add to cart, checkout started | `page_visits_daily` (Upstack distinct sessions by path), `etl.page_visits` |
+| Spend by page | each ad's Meta spend split by where its visits landed, `page_ad_visits` (same job); ads with no such visit are "Spend with no tracked visit"; Google is its own row |
 
-`REDIRECT_BASE_URL` (default `https://shop.lonvera.com`) moves both redirect reads. Both are cached for a minute; when one does not answer the page says so and shows no numbers in its place.
-
-## How things are attributed
-
-* **Spend** goes to the page an ad links to. Ads with no known link, or linking to more than one page, are their own rows. Nothing is spread across pages. The only allocation is in the checkout test, where spend is split by the randomised redirect share and labelled as a projection.
-* **Online store orders** go to the first page of the visit (Shopify's landing address). Orders that started elsewhere or have no address are their own rows.
-* **Checkout Champ orders** carry no page. The page table places them by the destination of the ad named in `utm_content` / `utm_term`; the conversion section leaves them unplaced.
-* **Visits** have no checkout, so there is no conversion rate by checkout. A lonvera.com page that also sold through Checkout Champ ads in a period has a blank rate for that period.
-* **ROAS** is Upstack new-customer revenue divided by Meta spend, except in the checkout test, where it is Shopify first-order revenue per visitor divided by cost per visitor (labelled there).
+CPA = spend / new customers; ROAS = new-customer revenue / spend; cost per visitor = spend / visits. A session on two pages counts on both. Blank means unknown; the reason is on hover. Visit totals are blank when visits are not loaded for every day of the range.
 
 ## Checkout test rules
 
@@ -105,7 +98,7 @@ Whole Pacific days from 2026-12-03 up to the last day complete in both orders an
 
 ## Backfill (run once after deploy; safe to repeat)
 
-From a laptop in the linked repository, after the deploy has applied migration 292:
+From a laptop in the linked repository, after the deploy has applied migrations 292 and 293:
 
 ```
 railway run -s etl sh -c 'DATABASE_URL="$DATABASE_PUBLIC_URL" .venv/bin/python -m etl.page_visits --days 120'

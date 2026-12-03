@@ -52,7 +52,7 @@ TEST_CAPTION = ("New customers only. Visitors: new visitors counted by the redir
                 "Orders: Checkout Champ side = every Checkout Champ first order of the product; Shopify side = online store first orders whose landing address carries the redirect tag. The two sides "
                 "are counted differently: an online store order without the tag is not counted for Shopify. Declined Checkout Champ cards never become orders. Conversion rate = orders divided by "
                 "visitors; AOV (average order value) = revenue divided by orders; projected CPA (cost per new customer) = cost per visitor divided by conversion rate; projected ROAS (return on ad spend) = revenue per visitor divided by cost "
-                "per visitor. This ROAS uses Shopify order revenue, not Upstack attribution.")
+                "per visitor. This ROAS uses Shopify order revenue.")
 
 _cache: dict[str, tuple[float, object]] = {}
 
@@ -276,8 +276,7 @@ def build_test(src, routes: list[dict] | None, visitors: list[dict] | None, toda
 
     rules = lv.PageRules(src.ad_links(), names)
     orders = src.orders(FIRST_DAY, through) if measured else []
-    tags = lv.AdTags(src, rules, orders)
-    ad_daily = src.ad_daily(FIRST_DAY, through) if measured else []
+    ad_spend = src.ad_spend(FIRST_DAY, through) if measured else []
 
     by_product: dict[str, list] = {}
     for e in routes:
@@ -313,15 +312,11 @@ def build_test(src, routes: list[dict] | None, visitors: list[dict] | None, toda
 
         spend = None
         if measured:
-            spend = sum(float(r["spend"] or 0) for r in ad_daily if lv.entry_key(rules.destination(r["ad_id"]) or "") in spend_keys)
+            spend = sum(float(r["spend"] or 0) for r in ad_spend if lv.entry_key(rules.destination(r["ad_id"]) or "") in spend_keys)
         cpv = spend / product_v if spend and visitors is not None and product_v else None
 
         champ = [o for o in orders if o["checkout"] == "CheckoutChamp" and lv.ORDER_PRODUCT_SLUG.get(o.get("product")) == slug]
         online = [o for o in orders if o["checkout"] == "Shopify" and lv.ORDER_PRODUCT_SLUG.get(o.get("product")) == slug]
-        champ_pages = [tags.page(o) for o in champ]
-        contamination = {"champ_orders": len(champ), "from_test_link": sum(1 for p in champ_pages if p and lv.entry_key(p) in spend_keys),
-                         "from_other_pages": sum(1 for p in champ_pages if p and lv.entry_key(p) not in spend_keys), "unknown": sum(1 for p in champ_pages if not p)}
-
         shop_page_keys = {k[1] for k in pages if k[0] == "Shopify"}
         shop_tags = {(k[1], t) for k, p in pages.items() if k[0] == "Shopify" for t in p["tags"]}
         tagged = [o for o in online if (o.get("landing_path"), o.get("redirect_tag")) in shop_tags]
@@ -386,7 +381,7 @@ def build_test(src, routes: list[dict] | None, visitors: list[dict] | None, toda
             "comparison": compare(arm_cc, arm_shop, days, "Checkout Champ", "Shopify") if measured else
                           {"a": "Checkout Champ", "b": "Shopify", "verdict": "Too early", "conversion": None, "revenue_per_visitor": None, "needed_per_side": None, "still_needed": None},
             "page_comparisons": page_cmp, "sample_ratio": sample_ratio(all_cc, all_shop, expected), "projection": projection,
-            "contamination": contamination, "matching": matching})
+            "matching": matching})
     out["products"].sort(key=lambda p: -(p["spend"] or 0))
     return out
 

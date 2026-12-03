@@ -23,7 +23,7 @@ JOB = "page_visits"
 DAYS = 14
 CHUNK_DAYS = 7
 MEASURE = "tracked.sessions"
-VIEW, CART = "page_view", "add_to_cart"
+VIEW, CART, START = "page_view", "add_to_cart", "initiate_checkout"
 
 
 def chunks(since: dt.date, until: dt.date, step: int = CHUNK_DAYS) -> list[tuple[dt.date, dt.date]]:
@@ -36,29 +36,49 @@ def chunks(since: dt.date, until: dt.date, step: int = CHUNK_DAYS) -> list[tuple
 
 
 def shape(rows: list[dict]) -> dict[tuple[dt.date, str], list[int]]:
-    """Upstack rows {dt, path, event_name, tracked.sessions} -> {(day, page key): [visits, add-to-cart visits]}; addresses that normalise to one key are added together.
-    A page with add-to-cart sessions but no view is not a page view and is left out."""
+    """Upstack rows {dt, path, event_name, tracked.sessions} -> {(day, page key): [visits, add-to-cart visits, checkout-started visits]}; addresses that normalise to one key are added together.
+    A page with no view is left out."""
     out: dict[tuple[dt.date, str], list[int]] = {}
     for r in rows:
         key = page_paths.page_key(r.get("path"))
         n = int(upstack_api.num(r.get(MEASURE)))
-        if key is None or key == page_paths.PRIVATE_KEY or n <= 0 or r.get("event_name") not in (VIEW, CART):
+        if key is None or key == page_paths.PRIVATE_KEY or n <= 0 or r.get("event_name") not in (VIEW, CART, START):
             continue
-        acc = out.setdefault((dt.date.fromisoformat(str(r["dt"])[:10]), key), [0, 0])
-        acc[0 if r["event_name"] == VIEW else 1] += n
+        acc = out.setdefault((dt.date.fromisoformat(str(r["dt"])[:10]), key), [0, 0, 0])
+        acc[(VIEW, CART, START).index(r["event_name"])] += n
     return {k: v for k, v in out.items() if v[0]}
 
 
-def pull(client: upstack_api.Client, since: dt.date, until: dt.date) -> dict[tuple[dt.date, str], list[int]]:
+def shape_ads(rows: list[dict]) -> dict[tuple[dt.date, str, str], int]:
+    """Upstack rows {dt, utm_content, path, tracked.sessions} -> {(day, ad id, page key): visits}; only utm_content values that are a Meta ad id."""
+    out: dict[tuple[dt.date, str, str], int] = {}
+    for r in rows:
+        ad, key = str(r.get("utm_content") or ""), page_paths.page_key(r.get("path"))
+        n = int(upstack_api.num(r.get(MEASURE)))
+        if not (ad.isdigit() and len(ad) >= 12) or key is None or key == page_paths.PRIVATE_KEY or n <= 0:
+            continue
+        k = (dt.date.fromisoformat(str(r["dt"])[:10]), ad, key)
+        out[k] = out.get(k, 0) + n
+    return out
+
+
+def _query(client, since, until, dimensions, events, what) -> list[dict]:
     body = {"pixelId": client.pixel, "granularity": "day", "timezone": upstack_api.TIMEZONE, "dateRange": {"start": since.isoformat(), "end": until.isoformat()},
-            "measures": [{"measure": MEASURE}], "dimensions": ["path", "event_name"],
-            "filters": {"and": [{"field": "events.event_name", "op": "in", "value": [VIEW, CART]}]}}
-    res = client.post("/api/query", body, f"page visits {since}..{until}").get("results") or []
-    return shape(((res[0].get("data") or {}).get("primary") or []) if res else [])
+            "measures": [{"measure": MEASURE}], "dimensions": dimensions, "filters": {"and": [{"field": "events.event_name", "op": "in", "value": events}]}}
+    res = client.post("/api/query", body, f"{what} {since}..{until}").get("results") or []
+    return ((res[0].get("data") or {}).get("primary") or []) if res else []
+
+
+def pull(client: upstack_api.Client, since: dt.date, until: dt.date) -> dict[tuple[dt.date, str], list[int]]:
+    return shape(_query(client, since, until, ["path", "event_name"], [VIEW, CART, START], "page visits"))
+
+
+def pull_ads(client: upstack_api.Client, since: dt.date, until: dt.date) -> dict[tuple[dt.date, str, str], int]:
+    return shape_ads(_query(client, since, until, ["utm_content", "path"], [VIEW], "ad visits"))
 
 
 def run(conn, client, since: dt.date, until: dt.date, dry_run: bool = False) -> dict:
-    stats = {"since": since.isoformat(), "until": until.isoformat(), "rows": 0, "days_without_data": []}
+    stats = {"since": since.isoformat(), "until": until.isoformat(), "rows": 0, "ad_rows": 0, "days_without_data": []}
     for a, b in chunks(since, until):
         got = pull(client, a, b)
         days = sorted({d for d, _ in got})
@@ -71,7 +91,14 @@ def run(conn, client, since: dt.date, until: dt.date, dry_run: bool = False) -> 
         if days and not dry_run:
             with conn.transaction():
                 conn.execute("DELETE FROM page_visits_daily WHERE day = ANY(%s)", (days,))
-                db.bulk_copy(conn, "page_visits_daily", ["day", "path", "visits", "atc_visits"], [(d, p, v, c) for (d, p), (v, c) in got.items()])
+                db.bulk_copy(conn, "page_visits_daily", ["day", "path", "visits", "atc_visits", "ic_visits"], [(d, p, *v) for (d, p), v in got.items()])
+    for a, b in chunks(since, until, 1):                 # one day per request: ad x page is a large result
+        got = pull_ads(client, a, b)
+        stats["ad_rows"] += len(got)
+        if got and not dry_run:
+            with conn.transaction():
+                conn.execute("DELETE FROM page_ad_visits WHERE day = ANY(%s)", (sorted({k[0] for k in got}),))
+                db.bulk_copy(conn, "page_ad_visits", ["day", "ad_id", "path", "visits"], [(*k, n) for k, n in got.items()])
     return stats
 
 
