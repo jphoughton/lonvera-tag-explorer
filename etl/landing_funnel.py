@@ -129,6 +129,23 @@ def pull_checkouts(conn, funnels: Funnels, rules, since: dt.date, until: dt.date
     return total
 
 
+def pull_starts(conn, funnels: Funnels, since: dt.date, until: dt.date, dry_run: bool = False) -> int:
+    """checkout_starts_daily: per day, people who started a Shopify checkout and people who viewed a Checkout Champ checkout address (any product, any variant). One day per request, since person
+    counts of a longer range would count each person on their first day only."""
+    n, day = 0, since
+    while day <= until:
+        champ_step = champ_checkout_step(None)
+        shop = funnels.counts(day, day, SHOP_START, SHOP_START)[0]
+        champ = funnels.counts(day, day, champ_step, champ_step)[0]
+        if (shop or champ) and not dry_run:
+            with conn.transaction():
+                conn.execute("DELETE FROM checkout_starts_daily WHERE day = %s", (day,))
+                db.bulk_copy(conn, "checkout_starts_daily", ["day", "shopify", "champ"], [(day, shop, champ)])
+        n += bool(shop or champ)
+        day += dt.timedelta(days=1)
+    return n
+
+
 def plan(visits: dict[str, int], rules: "lv.PageRules", names: dict, checkout_of) -> list[dict]:
     """The rows to ask for, from {page path: sessions in the range}: {level, product, checkout, path, paths}."""
     products: dict[str, list] = {}
@@ -216,6 +233,10 @@ def main(argv=None) -> None:
             checkout_rows = pull_checkouts(conn, funnels, rules, seen_since, until, a.dry_run)
         except upstack_api.UpstackError as e:
             failed_checkouts = f"observed checkouts: {e}"[:200]
+        try:
+            pull_starts(conn, funnels, seen_since, until, a.dry_run)
+        except upstack_api.UpstackError as e:
+            failed_checkouts = f"checkout starts: {e}"[:200]
         if a.backfill:
             done = {(r[0], r[1]) for r in conn.execute("SELECT DISTINCT date_from, date_to FROM landing_funnel").fetchall()}
             todo += [w for w in calendar_windows(since, until) if w not in done and w not in todo]

@@ -201,6 +201,9 @@ class DbSource:
     def visits(self, lo, hi) -> list[dict]:
         return self._rows("SELECT day, path, visits, atc_visits, ic_visits FROM public.page_visits_daily WHERE day BETWEEN %s AND %s", (lo, hi))
 
+    def checkout_starts(self, lo, hi) -> list[dict]:
+        return self._rows("SELECT day, shopify, champ FROM public.checkout_starts_daily WHERE day BETWEEN %s AND %s", (lo, hi))
+
     def checkout_days(self, lo, hi) -> list[dict]:
         return self._rows("SELECT day, path, champ, shopify FROM public.page_checkout_daily WHERE day BETWEEN %s AND %s", (lo, hi))
 
@@ -263,9 +266,20 @@ def _periods(daily: list[dict], grain: str, lo: dt.date, hi: dt.date) -> list[di
         total = lambda k: None if all(r[k] is None for r in rows) else sum(r[k] or 0 for r in rows)
         pair = lambda a, b, nd: _div(sum(r[a] for r in rows if r[a] is not None and r[b] is not None) or None,
                                      sum(r[b] for r in rows if r[a] is not None and r[b] is not None) or None, nd)
+        def whole(*keys):                          # sums only when every day of the period has every figure: no partial count, no ratio over some of the days
+            if any(r[k] is None for r in rows for k in keys):
+                return [None] * len(keys)
+            return [sum(r[k] for r in rows) for k in keys]
+
+        def over(a, b, nd):
+            x, y = whole(a, b)
+            return _div(x, y, nd) if y else None
+
         out.append({"day": _iso(start), "from": _iso(max(start, lo)), "to": _iso(min(end, hi)), "partial": start < lo or end > hi,
                     **{k: total(k) for k in ("visitors", "atc", "orders", "revenue", "spend")},
-                    "atc_rate": pair("atc", "visitors", 4), "cvr": pair("orders", "visitors", 4), "cost_per_visitor": pair("spend", "visitors", 2), "cpa": pair("spend", "orders", 2)})
+                    "atc_rate": pair("atc", "visitors", 4), "cvr": pair("orders", "visitors", 4), "cost_per_visitor": pair("spend", "visitors", 2), "cpa": pair("spend", "orders", 2),
+                    "checkout_started": whole("checkout_started")[0], "start_rate": over("checkout_started", "visitors", 4), "cost_per_atc": over("spend", "atc", 2),
+                    "cost_per_start": over("spend", "checkout_started", 2), "roas": over("revenue", "spend", 2)})
     return out
 
 
@@ -574,13 +588,17 @@ def build(src, w: q.WindowSpec, meta: q.DataMeta) -> dict:
                 "visitors": visits, "cost_per_visitor": _div(spend, visits, 2) if spend and visits else None,
                 "cpa": _div(spend, n, 2) if spend and n else None, "roas": _div(revenue, spend, 2) if spend and revenue is not None else None}
 
+    # people who started checkout that day, both checkouts: Shopify checkout starts plus views of the Checkout Champ checkout addresses
+    started_on = {r["day"]: int(r["shopify"]) + int(r["champ"]) for r in (src.checkout_starts(lo, hi) if lo <= hi else [])}
     daily = []
     for r in daily_rows:
         seen = by_day.get(r["day"]) or {}
         sp = None if r["meta_spend"] is None and r["google_spend"] is None else (_f(r["meta_spend"]) or 0) + (_f(r["google_spend"]) or 0)
         v, atc, orders, rev = seen.get("visitors") or None, seen.get("atc") or None, _f(r["new_customers"]), _f(r["revenue"])
         daily.append({"day": _iso(r["day"]), "visitors": v, "atc": atc, "orders": orders, "atc_rate": _div(atc, v, 4), "cvr": _div(orders, v, 4), "revenue": rev, "spend": sp,
-                      "cost_per_visitor": _div(sp, v, 2), "cpa": _div(sp, orders, 2)})
+                      "cost_per_visitor": _div(sp, v, 2), "cpa": _div(sp, orders, 2),
+                      "checkout_started": started_on.get(r["day"]), "start_rate": _div(started_on.get(r["day"]), v, 4), "cost_per_atc": _div(sp, atc, 2) if sp else None,
+                      "cost_per_start": _div(sp, started_on.get(r["day"]), 2) if sp else None, "roas": _div(rev, sp, 2) if sp and rev is not None else None})
 
     unassigned = []
     if google:

@@ -58,6 +58,11 @@ class Src:
     def checkout_days(self, lo, hi):
         return [{"day": d, "path": p, "champ": c, "shopify": s} for d in self._days(lo, hi) for p, (c, s) in self.seen.items()]
 
+    no_starts: tuple = ()
+
+    def checkout_starts(self, lo, hi):
+        return [{"day": d, "shopify": 12, "champ": 8} for d in self._days(lo, hi) if d not in self.no_starts]
+
     def product_spend_daily(self, lo, hi):
         return [{"day": d, "product": p, "spend": s} for d in self._days(lo, hi) for _a, p, s, _r, _c in self.a]
 
@@ -206,6 +211,13 @@ def test_daily_columns_and_partial_visit_coverage():
     day = d["daily"][0]
     assert len(d["daily"]) == 7 and day["visitors"] == 100 and day["atc"] == 16 and day["orders"] == 10 and day["spend"] == 170.0
     assert day["cvr"] == 0.1 and day["atc_rate"] == 0.16 and day["cost_per_visitor"] == 1.7 and day["cpa"] == 17.0
+    assert day["checkout_started"] == 20 and day["start_rate"] == 0.2 and day["cost_per_atc"] == 10.62 and day["cost_per_start"] == 8.5 and day["roas"] == 3.53
+    month = d["monthly"][0]                                                    # ratios from the period sums
+    assert month["checkout_started"] == 140 and month["cost_per_start"] == 8.5 and month["cost_per_atc"] == 10.62 and month["start_rate"] == 0.2 and month["roas"] == 3.53
+    gap = view_src()
+    gap.no_starts = (D(2026, 11, 3),)                                          # one day without a count: no partial total for its week and month
+    g = M.build(gap, WINDOW, META)
+    assert g["monthly"][0]["checkout_started"] is None and g["monthly"][0]["cost_per_start"] is None and g["monthly"][0]["start_rate"] is None and g["monthly"][0]["roas"] == 3.53
     src = view_src()
     src.spans = lambda: {**Src.spans(src), "visits": (D(2026, 11, 4), D(2026, 11, 7))}
     part = M.build(src, WINDOW, META)

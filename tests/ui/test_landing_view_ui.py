@@ -26,6 +26,8 @@ def test_headline_total_reconciles_and_table_expands(page):
     labels = page.locator("[data-testid=landing-table] tbody th.labelcol").all_inner_texts()
     assert "Google spend" in labels and "Orders with no page" not in labels
     assert page.locator("[data-testid=landing-daily] thead th").count() == 23
+    names = page.locator("[data-testid=landing-daily] tbody th").all_inner_texts()
+    assert {"Checkout started", "Checkout-start rate", "Cost per add to cart", "Cost per checkout start"} <= set(names) and names.index("ROAS") == names.index("CPA") + 1
     grain = page.locator("[data-testid=landing-grain]")
     grain.locator("[data-grain=month]").click()
     assert page.locator("[data-testid=landing-daily] thead th").count() == 3 and "Partial" in page.locator("[data-testid=landing-daily] thead").inner_text()

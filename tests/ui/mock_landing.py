@@ -67,6 +67,9 @@ class MemSource:
     def checkout_days(self, lo, hi):
         return [{"day": d, "path": p, "champ": c, "shopify": s} for d in self._days(lo, hi) for p, c, s in (("/pages/try-beef-liver", 0, 30), ("/bl/sp", 20, 0))]
 
+    def checkout_starts(self, lo, hi):
+        return [{"day": lo + dt.timedelta(days=i), "shopify": 12, "champ": 8} for i in range((hi - lo).days + 1)]
+
     def product_spend_daily(self, lo, hi):
         return [{"day": d, "product": p, "spend": s} for d in self._days(lo, hi) for _a, p, s, _r, _c in self.ADS]
 

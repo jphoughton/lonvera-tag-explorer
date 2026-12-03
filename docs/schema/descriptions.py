@@ -4371,6 +4371,14 @@ rel("public.page_checkout_daily", group="upstack", kind="table",
     caveats=["A person is counted on their first day of the pulled range; one who also saw another page can be counted for its checkout."],
     cols={"day": "Pacific day.", "path": "Page path.", "champ": "People who went on to a Checkout Champ checkout address.", "shopify": "People who went on to start a Shopify checkout."})
 
+rel("public.checkout_starts_daily", group="upstack", kind="table",
+    purpose="People who started checkout per day on each checkout, for the Over time table of the Landing pages view.",
+    grain="one row per Pacific day", source="etl/landing_funnel.py: Upstack /api/query-funnel, one day per request",
+    refresh="nightly on the etl service, trailing 14 days replaced; --backfill loads 120 days", coverage="from the first backfill",
+    caveats=["New and returning people; someone who started on two days counts on both."],
+    cols={"day": "Pacific day.", "shopify": "People who started a Shopify checkout (initiate_checkout on lonvera.com).", "champ": "People who viewed a Checkout Champ checkout address (any product or variant).",
+          "loaded_at": "When the row was written."})
+
 rel("public.landing_funnel", group="upstack", kind="table",
     purpose="People who viewed a landing page, how far they got and how many bought as new customers, for the Landing pages view.",
     grain="one row per (date range, level, product, checkout, page path)", source="etl/landing_funnel.py: Upstack /api/query-funnel, funnels linked by person, 1 day window, purchase step limited to new customers",
