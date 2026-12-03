@@ -47,7 +47,7 @@ PARTNER_READ_RULES = frozenset({
 PARTNER_READ_BLOCKED_PREFIXES = ("/api/projection/",)         # finance, plan, cash, P&L, financing, inventory, supply, purchase orders, scenarios: the whole projection module, whatever routes it gains
 PARTNER_READ_BLOCKED = frozenset({
     # the plan behind Trends, inventory history, the daily story (finance facts), tie-out and status
-    "/api/madre-review", "/api/madre-review/video", "/api/trends/plan", "/api/inventory/history", "/api/daily-story", "/api/source/tieout", "/api/status", "/api/live",
+    "/api/madre-review", "/api/madre-review/video", "/api/trends/plan", "/api/inventory/history", "/api/nc-conversion", "/api/daily-story", "/api/source/tieout", "/api/status", "/api/live",
     # actual new-customer revenue by product (finance facts)
     "/api/no-attribution/products",
     # the funnel carries actual new-customer revenue and spend by month (finance facts)

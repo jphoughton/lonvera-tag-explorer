@@ -1,0 +1,13 @@
+/* New-customer conversion (/nc-conversion), ncv- classes */
+.ncv-page .ncv-h2 { font-size: 16px; margin: 18px 0 8px; }
+.ncv-page .ncv-note { max-width: 90ch; margin: 8px 0 0; }
+.ncv-table th.ncv-first { text-align: left; position: sticky; left: 0; z-index: 2; background: var(--panel); white-space: normal; min-width: 170px; max-width: 230px; font-weight: 400; }
+.ncv-table thead th.ncv-first { background: var(--head-bg); z-index: 5; }
+.ncv-table tr.ncv-stage th { text-align: left; font-weight: 600; background: var(--head-bg); }
+.ncv-table td { vertical-align: top; }
+.ncv-table .ncv-v { font-weight: 600; display: block; }
+.ncv-table .ncv-sub { display: block; font-size: 12px; color: var(--muted); }
+.ncv-table .ncv-src { display: block; font-size: 12px; color: var(--muted); }
+.ncv-table td.ncv-flag { background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.ncv-table td.ncv-flag .ncv-v { color: var(--bad); }
+@media (max-width: 600px) { .ncv-table th.ncv-first { min-width: 130px; max-width: 150px; } }
