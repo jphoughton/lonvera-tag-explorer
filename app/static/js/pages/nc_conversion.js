@@ -65,7 +65,7 @@ export async function ncConversionPage(ctx) {
       seg({ name: 'Product', testid: 'ncv-product', value: d.product, options: d.products.map(([k, t]) => [k, t, null, 'ncv-product-' + k]), href: (k) => link({ product: k === 'all' ? null : k }) }),
       seg({ name: 'Checkout', testid: 'ncv-checkout', value: d.checkout, options: d.checkouts.map(([k, t]) => [k, t, null, 'ncv-checkout-' + k]), href: (k) => link({ checkout: k === 'all' ? null : k }) })),
     h('div', { class: 'note-line ncv-note' }, 'Each cell: count, then % of the step named on the left, then Upstack Meta spend divided by the count. * the two counts in that % come from different sources. '
-      + 'Cost and CPA use all Meta spend of the product: spend cannot be split by checkout, so a one-checkout cost is overstated when the other checkout takes a share. A dash means not recorded or not loaded. Beef Liver and Vital Bull have no Upstack Checkout Champ counts for periods starting before Sep 22: both used the same checkout address.'),
+      + 'Cost and CPA use all Meta spend of the product: spend cannot be split by checkout, so a one-checkout cost is overstated when the other checkout takes a share. A dash means not recorded or not loaded. Checkout Champ product = the product of the checkout address, else what was bought.'),
     h('h2', { class: 'ncv-h2' }, 'Funnel'), funnelTable(d),
     h('h2', { class: 'ncv-h2' }, 'Is tracking holding up?'),
     h('div', { class: 'note-line ncv-note' }, `Marked low when a source’s share is more than 10 points under the middle of the earlier columns (20 orders or more).`),
