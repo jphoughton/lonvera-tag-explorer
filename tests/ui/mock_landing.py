@@ -16,6 +16,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from app import landing_test as T, landing_view as M, queries as q            # noqa: E402
 
+M.CHECKOUT_SINCE = dt.date(2026, 5, 6)     # the made-up days count as matched, so the table splits by checkout
+
 D = dt.date
 LAST = D(2026, 11, 2)
 TRY, SP = "https://lonvera.com/pages/try-beef-liver", "https://shop.lonvera.com/bl/sp"

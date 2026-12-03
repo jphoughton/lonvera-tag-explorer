@@ -88,9 +88,11 @@ The page: a date picker (opens on 7 days); headline spend, new customers, CPA, c
 | Product and checkout orders and revenue | `landing_new_orders` (by product bought, by checkout used) |
 | Page orders | online store orders by the page the visit began on. Checkout Champ orders carry no page: they are "Orders with no page" |
 | Visits, add to cart, checkout started | `page_visits_daily` (Upstack distinct sessions by path), `etl.page_visits` |
-| Spend by page | each ad's Meta spend split by where its visits landed, `page_ad_visits` (same job); ads with no such visit are "Spend with no tracked visit"; Google is its own row |
+| Spend by page | each ad's Meta spend split by where its visits landed, `page_ad_visits` (same job); ads with no such visit are "Spend not matched to a page"; Google is its own row |
 
 CPA = spend / new customers; ROAS = new-customer revenue / spend; cost per visitor = spend / visits. A session on two pages counts on both. Blank means unknown; the reason is on hover. Visit totals are blank when visits are not loaded for every day of the range.
+
+Checkout of a page = where its buy button goes (`app/checkout_pages.json`, read from the store theme), never its host; matched from `since` in that file. Ranges that start earlier are not split by checkout. The projection card applies each checkout's own conversion rate and AOV to the product's cost per visitor, over the matched days of the range only. Update the file when a page's buy button changes (and move `since` if history is no longer comparable). Add to cart includes the `-a` / `-b` checkout split addresses.
 
 ## Checkout test rules
 

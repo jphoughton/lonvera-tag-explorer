@@ -134,7 +134,8 @@ def test_headline_is_blended_actuals_and_the_total_matches():
     assert sum(r["orders"] or 0 for r in d["products"] + d["unassigned"]) == 70
 
 
-def test_spend_follows_visits_and_orders_are_never_traced_to_ads():
+def test_spend_follows_visits_and_orders_are_never_traced_to_ads(monkeypatch):
+    monkeypatch.setattr(M, "CHECKOUT_SINCE", D(2026, 11, 1))
     d = M.build(view_src(), WINDOW, META)
     bl = next(p for p in d["products"] if p["slug"] == "beef-liver")
     assert bl["spend"] == 980.0 and bl["orders"] == 5 and bl["cpa"] == 196.0 and bl["atc"] == 112 and bl["checkout_started"] == 21 and bl["cost_per_visitor"] == 1.4
@@ -147,6 +148,40 @@ def test_spend_follows_visits_and_orders_are_never_traced_to_ads():
     assert cc_page["orders"] is None and cc_page["cpa"] is None and "carry no page" in cc_page["why"]["cpa"]
     assert [r["orders"] for r in champ["rows"] if r["key"] == "no_page"] == [2] and d["orders_without_page"] == 68
     assert next(p for p in d["products"] if p["slug"] == "vita-bull")["rows"][-1]["label"] == M.NO_VISIT
+
+
+def test_no_checkout_split_before_buy_buttons_are_known():
+    d = M.build(view_src(), WINDOW, META)
+    bl = next(p for p in d["products"] if p["slug"] == "beef-liver")
+    labels = [r["label"] for r in bl["rows"]]
+    assert "Shopify" not in labels and "Checkout Champ" not in labels and bl["orders"] == 5 and bl["spend"] == 980.0
+    page = next(r for r in bl["rows"] if r.get("key") == PAGE)
+    assert page["spend"] == 525.0 and page["cvr"] is None and page["cpa"] is None and page["roas"] is None
+    assert any("not split by checkout" in n for n in d["notes"])
+    assert d["checkout_projection"]["rows"] == []
+
+
+def test_checkout_is_the_buy_button_not_the_host():
+    assert M.checkout_of("/pages/try-bone-flex-for-aging") == "CheckoutChamp" and M.checkout_of("/pages/try-beef-liver") == "Shopify"
+    assert M.checkout_of("/bl/sp") == "CheckoutChamp" and M.checkout_of("/pages/never-seen") is None
+    assert M.checkout_slug("/vb/checkout-a") == M.checkout_slug("/vb/checkout") == "vita-bull" and M.checkout_slug("/checkout/bl-3") is None
+
+
+def test_projection_uses_the_product_cost_per_visitor_for_both_checkouts(monkeypatch):
+    monkeypatch.setattr(M, "CHECKOUT_SINCE", D(2026, 11, 1))
+    d = M.build(view_src(), WINDOW, META)
+    bl = next(r for r in d["checkout_projection"]["rows"] if r["slug"] == "beef-liver")
+    shop, champ = bl["shopify"], bl["champ"]
+    cpv = 980.0 / (shop["visitors"] + champ["visitors"])
+    assert shop["visitors"] == 560 and champ["visitors"] == 140 and shop["orders"] == 3 and champ["orders"] == 2
+    assert shop["cpa"] == round(cpv / (3 / 560), 2) and champ["roas"] == round(80.0 * (2 / 140) / cpv, 2)
+
+
+def test_weeks_and_months_take_ratios_from_sums_and_mark_partial():
+    d = M.build(view_src(), WINDOW, META)
+    month = d["monthly"][0]
+    assert month["partial"] and month["visitors"] == 700 and month["cvr"] == 0.1 and month["cpa"] == 17.0
+    assert [w["day"] for w in d["weekly"]] == ["2026-10-26", "2026-11-02"] and d["weekly"][0]["partial"] and d["weekly"][0]["spend"] == 170.0
 
 
 def test_daily_columns_and_partial_visit_coverage():
