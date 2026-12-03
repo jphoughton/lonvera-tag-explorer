@@ -14,7 +14,9 @@ Shape (same as app/meta_pages.py): `build()` is a pure function of a *source*; `
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
+from pathlib import Path
 
 from etl import page_paths
 
@@ -31,14 +33,38 @@ CHECKOUTS = {"CheckoutChamp": "Checkout Champ", "Shopify": "Shopify"}
 SITES = ("lonvera.com", "shop.lonvera.com")
 
 SMALL_PAGE_VISITS = 50                                  # below this, with no spend and no order, a page is folded into "other pages"
-NO_VISIT = "Spend with no tracked visit"
+NO_VISIT = "Spend not matched to a page"
 GOOGLE = "Google spend"
 NO_PAGE = "Orders with no page"
 NO_PRODUCT = "Orders with no product"
-CHECKOUT_PATHS = {"/bl/checkout": "beef-liver", "/vb/checkout": "vita-bull", "/bf/checkout": "boneflex"}
-CAPTION = ("New customers only; orders are counted from actual orders, never traced to ads. CPA = spend / new customers; ROAS = new-customer revenue / spend; cost per visitor = spend / visits. "
-           "Spend is placed on a page by where each ad’s visits landed (allocated). Page orders are online store orders by the page the visit began on. "
-           "A checkout’s spend and visits are those of its pages, so a page whose buy button leads to the other checkout skews both.")
+CHECKOUT_PATH = re.compile(r"^/(bl|vb|bf)/checkout(-[ab])?$")      # -a / -b: the checkout split test addresses (Aug 27 on); leaving them out hid their add to carts
+CHECKOUT_PRODUCT = {"bl": "beef-liver", "vb": "vita-bull", "bf": "boneflex"}
+
+# Where each landing page's BUY BUTTON goes (read from the store theme on `checked`). Visits are only matched to a checkout from `since`: before it the try pages
+# still sent buyers to Checkout Champ (Nov 29 was the changeover day).
+_PAGES = json.loads((Path(__file__).with_name("checkout_pages.json")).read_text())
+CHECKOUT_SINCE = dt.date.fromisoformat(_PAGES["since"])
+CHAMP_PAGES, SHOP_PAGES = frozenset(_PAGES["champ"]), frozenset(_PAGES["shopify"])
+MIN_ARM_VISITS = 100                                    # fewer visits than this give no rate
+MAX_UNKNOWN_SHARE = 0.02                                # more of a product's visits than this on pages with an unknown buy button: no rates for it
+
+
+def checkout_of(key: str) -> str | None:
+    """"CheckoutChamp" / "Shopify" by where the page's buy button goes; None when not known."""
+    if key.startswith("/pages/"):
+        handle = key[len("/pages/"):].strip("/")
+        return "CheckoutChamp" if handle in CHAMP_PAGES else "Shopify" if handle in SHOP_PAGES else None
+    site = site_of(key)
+    return None if site is None else "Shopify" if site == SITES[0] else "CheckoutChamp"
+
+
+def checkout_slug(path: str) -> str | None:
+    m = CHECKOUT_PATH.match(path or "")
+    return CHECKOUT_PRODUCT[m.group(1)] if m else None
+CAPTION = "New customers only. CPA = spend / new customers; ROAS = new-customer revenue / spend. Spend is placed on pages by where each ad’s visits landed."
+
+
+UNMATCHED_REASON = "Visits cannot be matched to a checkout for these days, so no rate is given"
 
 
 def _f(x):
@@ -194,6 +220,71 @@ def _row(label_, level, spend, visitors, atc, started, orders, revenue, **extra)
     return {"label": label_, "level": level, **m, "why": why, **extra}
 
 
+def _periods(daily: list[dict], grain: str, lo: dt.date, hi: dt.date) -> list[dict]:
+    """Weeks (Monday to Sunday) or months of the daily rows. Sums first, then ratios from the sums; `partial` marks a period the range does not hold whole."""
+    groups: dict[dt.date, list] = {}
+    for r in daily:
+        d = dt.date.fromisoformat(r["day"])
+        groups.setdefault(d - dt.timedelta(days=d.weekday()) if grain == "week" else d.replace(day=1), []).append(r)
+    out = []
+    for start, rows in sorted(groups.items()):
+        end = start + dt.timedelta(days=6) if grain == "week" else (start + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
+        total = lambda k: None if all(r[k] is None for r in rows) else sum(r[k] or 0 for r in rows)
+        pair = lambda a, b, nd: _div(sum(r[a] for r in rows if r[a] is not None and r[b] is not None) or None,
+                                     sum(r[b] for r in rows if r[a] is not None and r[b] is not None) or None, nd)
+        out.append({"day": _iso(start), "from": _iso(max(start, lo)), "to": _iso(min(end, hi)), "partial": start < lo or end > hi,
+                    **{k: total(k) for k in ("visitors", "atc", "orders", "revenue", "spend")},
+                    "atc_rate": pair("atc", "visitors", 4), "cvr": pair("orders", "visitors", 4), "cost_per_visitor": pair("spend", "visitors", 2), "cpa": pair("spend", "orders", 2)})
+    return out
+
+
+def checkout_projection(src, rules: "PageRules", names: dict, lo: dt.date, hi: dt.date, spans: dict) -> dict:
+    """What CPA and ROAS would be if all of a product's visits went to one checkout: product cost per visitor against that checkout's own conversion rate and order value."""
+    first = max(lo, CHECKOUT_SINCE)
+    last_v = spans["visits"][1]
+    last = min(hi, last_v) if last_v else None
+    out = {"since": _iso(CHECKOUT_SINCE), "from": None, "to": None, "rows": []}
+    if last is None or last < first or spans["visits"][0] > first:
+        return out
+    out.update({"from": _iso(first), "to": _iso(last)})
+    seen: dict[str, dict] = {}
+    for r in src.visits(first, last):
+        path = r["path"]
+        if checkout_slug(path) or not rules.is_landing(path) or rules.product(path) not in names:
+            continue
+        acc = seen.setdefault(rules.product(path), {"CheckoutChamp": 0, "Shopify": 0, None: 0})
+        acc[checkout_of(path)] += int(r["visits"])
+    spend: dict[str, float] = {}
+    for r in src.ad_spend(first, last):
+        spend[r.get("product")] = spend.get(r.get("product"), 0.0) + (_f(r["spend"]) or 0.0)
+    bought: dict[tuple, list] = {}
+    for o in src.orders(first, last):
+        acc = bought.setdefault((ORDER_PRODUCT_SLUG.get(o.get("product")), CHECKOUTS[o["checkout"]]), [0, 0.0])
+        acc[0] += 1
+        acc[1] += float(o["total_price"])
+    for slug, v in seen.items():
+        total = sum(v.values())
+        if not total:
+            continue
+        cost = spend.get(slug) or 0.0
+        cpv = cost / total if cost else None
+        mixed = v[None] / total > MAX_UNKNOWN_SHARE
+        row = {"slug": slug, "name": names[slug], "visitors": total, "cost_per_visitor": None if cpv is None else round(cpv, 2), "why": None}
+        if mixed:
+            row["why"] = f"{v[None] / total:.0%} of visits are on pages whose checkout is not known"
+        for field, code in (("shopify", "Shopify"), ("champ", "CheckoutChamp")):
+            orders, revenue = bought.get((slug, CHECKOUTS[code]), [0, 0.0])
+            n = v[code]
+            ok = not mixed and n >= MIN_ARM_VISITS and orders > 0
+            cvr = orders / n if ok else None
+            aov = revenue / orders if orders else None
+            row[field] = {"visitors": n or None, "orders": orders or None, "cvr": None if cvr is None else round(cvr, 4), "aov": None if aov is None else round(aov, 2),
+                          "cpa": round(cpv / cvr, 2) if ok and cpv else None, "roas": round(aov * cvr / cpv, 2) if ok and cpv else None}
+        out["rows"].append(row)
+    out["rows"].sort(key=lambda r: -r["visitors"])
+    return out
+
+
 def build(src, w: q.WindowSpec, meta: q.DataMeta) -> dict:
     lo, hi = w.span(meta)
     spans = src.spans()
@@ -202,7 +293,7 @@ def build(src, w: q.WindowSpec, meta: q.DataMeta) -> dict:
             hi = min(hi, spans[key][1])
     names = src.product_names()
     rules = PageRules(src.ad_links(), names)
-    landing = lambda path: rules.is_landing(path) and path not in CHECKOUT_PATHS
+    landing = lambda path: rules.is_landing(path) and checkout_slug(path) is None
     first_v, last_v = spans["visits"]
     has_visits = first_v is not None and first_v <= lo and last_v >= hi          # a visit figure over part of the window is not shown
 
@@ -246,10 +337,10 @@ def build(src, w: q.WindowSpec, meta: q.DataMeta) -> dict:
     for r in src.visits(lo, hi):
         path, v, atc, ic = r["path"], int(r["visits"]), int(r["atc_visits"] or 0), int(r.get("ic_visits") or 0)
         day = by_day.setdefault(r["day"], {"visitors": 0, "atc": 0})
-        if path in CHECKOUT_PATHS:
+        if checkout_slug(path):
             day["atc"] += atc
             if has_visits:
-                acc = steps.setdefault(CHECKOUT_PATHS[path], {"atc": 0, "started": 0})
+                acc = steps.setdefault(checkout_slug(path), {"atc": 0, "started": 0})
                 acc["atc"] += atc
                 acc["started"] += ic
         elif landing(path):
@@ -265,47 +356,70 @@ def build(src, w: q.WindowSpec, meta: q.DataMeta) -> dict:
     for key, acc in pages.items():
         if not (acc["spend"] >= 0.5 or acc["orders"] or acc["visitors"]):
             continue
-        checkout = "Shopify" if acc["orders"] or site_of(key) == SITES[0] else "Checkout Champ"
-        tree.setdefault(rules.product(key) or acc.get("slug"), {}).setdefault(checkout, []).append((key, acc))
-    for slug, checkout in bought:
-        tree.setdefault(slug, {}).setdefault(checkout, [])
+        tree.setdefault(rules.product(key) or acc.get("slug"), []).append((key, acc))
+    for slug, _checkout in bought:
+        tree.setdefault(slug, [])
     for slug in no_visit:
-        tree.setdefault(slug, {})
+        tree.setdefault(slug, [])
 
     add = lambda accs, f: sum(a[f] for a in accs)
-    products = []
-    for slug, groups in tree.items():
-        checkouts, placed_pages = [], []
-        for checkout, entries in groups.items():
-            accs = [a for _k, a in entries]
-            placed_pages += accs
-            champ = checkout == "Checkout Champ"
-            orders, revenue = bought.get((slug, checkout), [0, 0.0])
-            own = steps.get(slug) if champ else None
-            rows = sorted((_row(label(k), "page", a["spend"], a["visitors"], a["atc"], a["started"], a["orders"], a["revenue"], key=k) for k, a in entries),
-                          key=lambda r: (-(r["spend"] or 0), -(r["visitors"] or 0), r["label"]))
-            if champ:
-                for r in rows:
-                    r["why"].update({k: NO_PAGE_REASON for k in ("orders", "cvr", "aov", "cpa", "roas")})
-            small = {k for k, a in entries if a["spend"] < 0.5 and not a["orders"] and a["visitors"] < SMALL_PAGE_VISITS}
-            if len(small) > 1:                                      # stray addresses with a handful of visits become one row
-                rows = [r for r in rows if r["key"] not in small]
-                few = [a for k, a in entries if k in small]
-                rows.append(_row(f"{len(small)} other pages", "page", 0, add(few, "visitors"), add(few, "atc"), add(few, "started"), 0, 0, key="small"))
-            rest_n, rest_v = orders - add(accs, "orders"), revenue - add(accs, "revenue")
-            if rest_n:
-                rest = _row(NO_PAGE, "page", 0, 0, 0, 0, rest_n, rest_v, key="no_page")
-                rows.append(rest)
-            checkouts.append({**_row(checkout, "checkout", add(accs, "spend"), add(accs, "visitors"), add(accs, "atc") + (own["atc"] if own else 0),
-                                     own["started"] if own else add(accs, "started"), orders, revenue), "rows": rows})
-        checkouts.sort(key=lambda r: -(r["spend"] or 0))
-        if no_visit.get(slug):
-            checkouts.append({**_row(NO_VISIT, "checkout", no_visit[slug], 0, 0, 0, 0, 0), "rows": []})
+    matched = lo >= CHECKOUT_SINCE                          # buy-button destinations are only known from this day on
+
+    def page_rows(entries, orders, revenue):
+        """Page rows of one checkout (or of a whole product), and the orders no page of theirs holds."""
+        rows = []
+        for k, a in entries:
+            r = _row(label(k), "page", a["spend"], a["visitors"], a["atc"], a["started"], a["orders"], a["revenue"], key=k)
+            if checkout_of(k) == "CheckoutChamp" and (matched or not a["orders"]):
+                r.update(orders=None, cvr=None, aov=None, cpa=None, roas=None)
+                r["why"].update({f: NO_PAGE_REASON for f in ("orders", "cvr", "aov", "cpa", "roas")})
+            elif not matched:
+                r.update(cvr=None, cpa=None, roas=None)
+                r["why"].update({f: UNMATCHED_REASON for f in ("cvr", "cpa", "roas")})
+            rows.append(r)
+        rows.sort(key=lambda r: (-(r["spend"] or 0), -(r["visitors"] or 0), r["label"]))
+        small = {k for k, a in entries if a["spend"] < 0.5 and not a["orders"] and a["visitors"] < SMALL_PAGE_VISITS}
+        if len(small) > 1:                                  # stray addresses with a handful of visits become one row
+            rows = [r for r in rows if r["key"] not in small]
+            few = [a for k, a in entries if k in small]
+            rows.append(_row(f"{len(small)} other pages", "page", 0, add(few, "visitors"), add(few, "atc"), add(few, "started"), 0, 0, key="small"))
+        held = [a for k, a in entries if not (matched and checkout_of(k) == "CheckoutChamp")]
+        rest_n, rest_v = orders - add(held, "orders"), revenue - add(held, "revenue")
+        if rest_n > 0:
+            rows.append(_row(NO_PAGE, "page", 0, 0, 0, 0, rest_n, rest_v, key="no_page"))
+        return rows
+
+    products, unsplit = [], []
+    for slug, entries in tree.items():
+        accs = [a for _k, a in entries]
         orders = sum(bought.get((slug, c), [0, 0])[0] for c in CHECKOUTS.values())
         revenue = sum(bought.get((slug, c), [0, 0.0])[1] for c in CHECKOUTS.values())
         own = steps.get(slug) or {"atc": 0, "started": 0}
-        products.append({**_row(names.get(slug) or "Other", "product", add(placed_pages, "spend") + no_visit.get(slug, 0.0), add(placed_pages, "visitors"),
-                                add(placed_pages, "atc") + own["atc"], own["started"] + add(placed_pages, "started"), orders, revenue, slug=slug or "other"), "rows": checkouts})
+        total_v = add(accs, "visitors")
+        unknown = sum(a["visitors"] for k, a in entries if checkout_of(k) is None)
+        if matched and not (total_v and unknown / total_v > MAX_UNKNOWN_SHARE):
+            groups: dict[str, list] = {}
+            for k, a in entries:
+                groups.setdefault(CHECKOUTS.get(checkout_of(k) or ("Shopify" if site_of(k) == SITES[0] else "CheckoutChamp")), []).append((k, a))
+            for checkout in CHECKOUTS.values():
+                if (slug, checkout) in bought:
+                    groups.setdefault(checkout, [])
+            rows = []
+            for checkout, mine in groups.items():
+                got = [a for _k, a in mine]
+                n, rev = bought.get((slug, checkout), [0, 0.0])
+                cc = own if checkout == "Checkout Champ" else {"atc": 0, "started": 0}
+                rows.append({**_row(checkout, "checkout", add(got, "spend"), add(got, "visitors"), add(got, "atc") + cc["atc"],
+                                    cc["started"] or add(got, "started"), n, rev), "rows": page_rows(mine, n, rev)})
+            rows.sort(key=lambda r: -(r["spend"] or 0))
+        else:
+            rows = page_rows(entries, orders, revenue)
+            if slug is not None:
+                unsplit.append(slug)
+        if no_visit.get(slug):
+            rows.append({**_row(NO_VISIT, "checkout" if matched else "page", no_visit[slug], 0, 0, 0, 0, 0), "rows": []})
+        products.append({**_row(names.get(slug) or "Other", "product", add(accs, "spend") + no_visit.get(slug, 0.0), total_v,
+                                add(accs, "atc") + own["atc"], own["started"] + add(accs, "started"), orders, revenue, slug=slug or "other"), "rows": rows})
     products.sort(key=lambda r: -(r["spend"] or 0))
 
     daily_rows = src.daily(lo, hi) if lo <= hi else []
@@ -338,8 +452,8 @@ def build(src, w: q.WindowSpec, meta: q.DataMeta) -> dict:
     total = _row("Total", "total", spend, visits, None, None, n, revenue or 0)
     total.update(cpa=headline["cpa"], roas=headline["roas"])
 
-    on_pages = add(pages.values(), "orders")
-    notes = [] if n is None else [f"{n - on_pages:,} of {n:,} new orders have no page evidence (Checkout Champ orders carry no page); they are in “{NO_PAGE}” rows."]
+    on_pages = sum(a["orders"] for k, a in pages.items() if not (matched and checkout_of(k) == "CheckoutChamp"))
+    notes = [] if n is None else [f"{n - on_pages:,} of {n:,} orders have no page evidence: Checkout Champ orders carry no page."]
     warnings = []
     if not has_visits:
         warnings.append("Visits are not loaded for every day of this range, so visit totals, cost per visitor and conversion are blank in the headline and table." if first_v else "Visits are not loaded yet.")
@@ -348,6 +462,11 @@ def build(src, w: q.WindowSpec, meta: q.DataMeta) -> dict:
         warnings.append("Where ads’ visits land is not loaded yet, so no spend is placed on pages.")
     elif first_av > lo or last_av < hi:
         warnings.append(f"Ad visits are loaded {first_av:%b} {first_av.day} to {last_av:%b} {last_av.day} only; spend on other days is placed by those shares.")
+    if not matched:
+        notes.append(f"Pages are not split by checkout for ranges that start before {CHECKOUT_SINCE:%b} {CHECKOUT_SINCE.day}.")
+    elif unsplit:
+        notes.append("Not split by checkout where a product’s pages have an unknown buy button.")
     return {"view": "landing-pages", "window": w.info(meta), "range": {"from": _iso(lo), "to": _iso(hi), "days": (hi - lo).days + 1}, "headline": headline, "products": products,
-            "unassigned": unassigned, "total": total, "daily": daily, "orders_without_page": None if n is None else n - on_pages, "notes": notes, "caption": CAPTION,
+            "unassigned": unassigned, "total": total, "daily": daily,
+            "weekly": _periods(daily, "week", lo, hi), "monthly": _periods(daily, "month", lo, hi), "checkout_projection": checkout_projection(src, rules, names, lo, hi, spans), "orders_without_page": None if n is None else n - on_pages, "notes": notes, "caption": CAPTION,
             "warning": " ".join(warnings) or None}
