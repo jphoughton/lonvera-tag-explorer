@@ -52,6 +52,7 @@ def test_split_summary_and_pull_button(page):
     goto(page, "?window=7d")
     split = page.locator("[data-testid=landing-split]").inner_text()
     assert "Set now: 50% Checkout Champ, 50% Shopify" in split and "Today\u2019s sessions: 50% Checkout Champ, 50% Shopify" in split
+    assert split.count("Today\u2019s sessions") == 2                  # Vita Bull too, though the redirect spells it differently
     state = {"running": False, "finished_at": None, "error": "The last pull failed."}
     page.route("**/api/landing-pages/refresh", lambda route: route.fulfill(json=state))
     page.locator("[data-testid=landing-pull]").click()

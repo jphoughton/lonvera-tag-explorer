@@ -101,6 +101,8 @@ function sentTo(t, key, columns) {
   return `${pct(n.champ)} Checkout Champ, ${pct(n.shopify)} Shopify${n.none ? `, ${pct(n.none)} unidentified` : ''}`;
 }
 
+const SLUG = { 'Beef Liver': 'beef-liver', 'Vita Bull': 'vita-bull', 'Vital Bull': 'vita-bull', Boneflex: 'boneflex' };     // the redirect and the tables spell names differently
+
 function splitSummary(d, summary) {
   if (!d || d.status !== 'ok' || !d.entries.length) return null;
   const pct = (n) => `${Math.round(n * 10) / 10}%`;
@@ -115,7 +117,7 @@ function splitSummary(d, summary) {
   }
   const went = (product) => {
     if (!summary || !summary.columns.length) return [];
-    const t = summary.tables.find((x) => x.name === product);
+    const t = summary.tables.find((x) => x.product === SLUG[product]);
     return [['Today’s sessions', sentTo(t, (c) => c.partial, summary.columns)], ['Sessions, whole range', sentTo(t, (c) => c.key === 'total', summary.columns)]]
       .filter(([, v]) => v).map(([label, v]) => h('div', null, h('span', { class: 'ldg-note' }, `${label}: `), v));
   };
