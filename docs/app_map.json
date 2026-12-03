@@ -222,7 +222,7 @@
   {
    "service": "etl",
    "order": 18,
-   "module": "etl.landing_funnel",
+   "module": "etl.lp_funnel",
    "args": "",
    "fatal": false,
    "note": "failure is logged and does not fail the run"
@@ -327,6 +327,14 @@
    "service": "live",
    "order": 1,
    "module": "etl.nc_funnel",
+   "args": "",
+   "fatal": true,
+   "note": ""
+  },
+  {
+   "service": "live",
+   "order": 1,
+   "module": "etl.lp_funnel",
    "args": "",
    "fatal": true,
    "note": ""
@@ -540,6 +548,10 @@
   {
    "module": "etl.load_taxonomy",
    "summary": "Communication Overview -> taxonomy_lines + line_ingredients (all products)."
+  },
+  {
+   "module": "etl.lp_funnel",
+   "summary": "The funnel on /landing-pages: table lp_funnel_daily (migration 303), one row per (Pacific day, product), from Upstack only. Both checkouts are combined."
   },
   {
    "module": "etl.media_type",
@@ -1369,7 +1381,7 @@
    "endpoint": "api.landing_pages_summary",
    "auth": "signed-in session or API key",
    "auth_exempt": false,
-   "summary": "Landing pages view (/landing-pages): blended headline (Meta + Google spend, actual new customers) and product -> checkout -> page rows, spend placed by where Upstack saw each ad's"
+   "summary": "Landing pages view (/landing-pages): the funnel (spend to ROAS) for all products and for each, one column per day and a window total, for window / from / to."
   },
   {
    "rule": "/api/landing-pages/test",

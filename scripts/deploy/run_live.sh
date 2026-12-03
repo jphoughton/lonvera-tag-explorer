@@ -9,6 +9,7 @@ live_rc=0
 python -m etl.live_today "$@" || live_rc=$?
 if [ "$#" -eq 0 ]; then
   python -m etl.nc_funnel --today || echo "[run_live] etl.nc_funnel --today failed (exit $?), non-fatal; see etl_runs job nc_funnel_today" >&2
+  python -m etl.lp_funnel --today || echo "[run_live] etl.lp_funnel --today failed (exit $?), non-fatal; see etl_runs job lp_funnel_today" >&2
   python -m etl.asset_sync || echo "[run_live] etl.asset_sync failed (exit $?), non-fatal; see etl_runs job asset_sync" >&2
 fi
 exit "$live_rc"

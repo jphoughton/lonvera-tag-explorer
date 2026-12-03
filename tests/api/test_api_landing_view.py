@@ -45,10 +45,17 @@ def redirect(monkeypatch):
     return docs
 
 
-def test_summary_runs_on_the_real_schema(client, seeded):
-    d = client.get(f"/api/landing-pages/summary?from={seeded - dt.timedelta(days=6)}&to={seeded}").get_json()
-    bl = next(p for p in d["products"] if p["slug"] == "beef-liver")
-    assert bl["orders"] == 7 and d["headline"]["visitors"] == 700 and len(d["daily"]) == d["range"]["days"]
+def test_summary_runs_on_the_real_schema(client, pg):
+    day = pg.execute("SELECT max(day) FROM analytics.meta_ad_daily").fetchone()[0]
+    pg.execute("DELETE FROM lp_funnel_daily")
+    for i in range(3):
+        pg.execute("INSERT INTO lp_funnel_daily (day, product, spend, sessions, atc, checkouts, purchases, aov) VALUES (%s, 'all', 100, 50, 10, 8, 2, 80)", (day - dt.timedelta(days=i),))
+    pg.commit()
+    d = client.get(f"/api/landing-pages/summary?from={day - dt.timedelta(days=6)}&to={day}").get_json()
+    every = d["tables"][0]["values"]
+    assert len(d["columns"]) == 4 and every["spend"][-1] == 300 and every["cpa"][-1] == 50 and every["roas"][-1] == 1.6 and d["days_held"] == 3
+    pg.execute("DELETE FROM lp_funnel_daily")
+    pg.commit()
 
 
 def test_routing_and_readout(client, seeded, redirect):
