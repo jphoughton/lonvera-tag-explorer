@@ -230,7 +230,7 @@
   {
    "service": "etl",
    "order": 19,
-   "module": "etl.ticket_tags",
+   "module": "etl.nc_funnel",
    "args": "",
    "fatal": false,
    "note": "failure is logged and does not fail the run"
@@ -238,7 +238,7 @@
   {
    "service": "etl",
    "order": 20,
-   "module": "etl.auto_tag",
+   "module": "etl.ticket_tags",
    "args": "",
    "fatal": false,
    "note": "failure is logged and does not fail the run"
@@ -246,6 +246,14 @@
   {
    "service": "etl",
    "order": 21,
+   "module": "etl.auto_tag",
+   "args": "",
+   "fatal": false,
+   "note": "failure is logged and does not fail the run"
+  },
+  {
+   "service": "etl",
+   "order": 22,
    "module": "etl.competitor_chatter",
    "args": "--if-sunday",
    "fatal": false,
@@ -253,7 +261,7 @@
   },
   {
    "service": "etl",
-   "order": 22,
+   "order": 23,
    "module": "etl.competitor_landing_pages",
    "args": "--if-sunday",
    "fatal": false,
@@ -261,7 +269,7 @@
   },
   {
    "service": "etl",
-   "order": 23,
+   "order": 24,
    "module": "etl.competitor_landing_pages",
    "args": "--if-sunday --own",
    "fatal": false,
@@ -562,6 +570,14 @@
    "summary": "Keep meta_ads.family_name / meta_family_key equal to fam(ad_name) for every ad (a renamed ad's history follows its current name)."
   },
   {
+   "module": "etl.nc_funnel",
+   "summary": "Upstack counts for the new-customer conversion view (/nc-conversion): table nc_funnel_values (migration 301), source 'upstack'."
+  },
+  {
+   "module": "etl.nc_funnel_load",
+   "summary": "Load the Checkout Champ and Shopify-session counts of the new-customer conversion view BY HAND (the app holds no credential for either)."
+  },
+  {
    "module": "etl.own_ad_tags",
    "summary": "Own ad tags: the SAME learning tags the competitor ads carry (hook type, offer type, device, call to action, hook text, why it works, what was seen / said) on EVERY Lonvera ad family,"
   },
@@ -793,6 +809,13 @@
    "url_pattern": "/madre-review",
    "page_function": "madreReviewPage",
    "js_file": "app/static/js/pages/madre_review.js",
+   "public": false,
+   "bare": false
+  },
+  {
+   "url_pattern": "/nc-conversion",
+   "page_function": "ncConversionPage",
+   "js_file": "app/static/js/pages/nc_conversion.js",
    "public": false,
    "bare": false
   },
@@ -1464,6 +1487,17 @@
    "auth": "signed-in session or API key",
    "auth_exempt": false,
    "summary": "By page (Meta): the Lonvera Facebook Page vs every other page the ads run from, for window / from / to, stage and product=<slug>. Meta-reported numbers plus Upstack"
+  },
+  {
+   "rule": "/api/nc-conversion",
+   "methods": [
+    "GET"
+   ],
+   "kind": "api",
+   "endpoint": "api.nc_conversion",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "New-customer conversion (/nc-conversion): funnel steps by day, week or month, product and checkout, each source side by side, and each source's share of actual orders. See docs/NC_CONVERSION.md."
   },
   {
    "rule": "/api/no-attribution/products",
@@ -4017,6 +4051,17 @@
    "endpoint": "api.media",
    "auth": "signed-in session or API key",
    "auth_exempt": false,
+   "summary": ""
+  },
+  {
+   "rule": "/nc-conversion",
+   "methods": [
+    "GET"
+   ],
+   "kind": "page",
+   "endpoint": "shell:/nc-conversion",
+   "auth": "none (HTML page or health check; its data calls are protected)",
+   "auth_exempt": true,
    "summary": ""
   },
   {

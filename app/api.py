@@ -7,7 +7,7 @@ import re
 from flask import Blueprint, Response, current_app, g, jsonify, request, send_file
 from werkzeug.datastructures import MultiDict
 
-from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, landing_view as lpv, landing_test as lpt, live as lv, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, funnel as fnl, queries as q, scale_views as sv, trends as trn
+from . import amazon as amz, api_keys as ak, countries as cty, meta_pages as mpg, auth, partner_tickets as ptk, competitors as comp, meta_breakdowns as mbd, own_tags as own, creative_priorities as cpr, priorities_assign as pas, priorities_backlog as pbl, priorities_whiteboard as pwb, priorities_cut_views as pcv, priorities_cuts as pcu, priorities_detail as pdt, priorities_launch_api as pla, priorities_manual as pman, priorities_insights as pins, daily_story as dstory, db, email_view as em, google as gg, inventory_history as invh, landing_pages as lpg, nc_conversion as ncv, landing_view as lpv, landing_test as lpt, live as lv, platforms as pf, preview as pv, lookup as tlk, madre_review as mrv, madre_media as mmed, promotions as promo, no_attribution as noattr, funnel as fnl, queries as q, scale_views as sv, trends as trn
 
 bp = Blueprint("api", __name__)
 
@@ -523,6 +523,12 @@ def amazon_negatives():
 def amazon_fees():
     """Amazon settlement lines by fee type and month for the range (posted-day basis, signed as Amazon settles them)."""
     return _amazon_reply("fees", "fees", lambda s, m, w: amz.fees(s, m, w))
+
+
+@bp.get("/api/nc-conversion")
+def nc_conversion():
+    """New-customer conversion (/nc-conversion): funnel steps by day, week or month, product and checkout, each source side by side, and each source's share of actual orders. See docs/NC_CONVERSION.md."""
+    return jsonify(ncv.payload(db.get_conn(), request.args))
 
 
 @bp.get("/api/landing-pages")

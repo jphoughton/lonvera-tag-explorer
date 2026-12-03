@@ -33959,11 +33959,11 @@
     "path"
    ],
    "foreign_keys": [],
-   "source": "etl/landing_funnel.py: Upstack /api/query-funnel trend, same visitor, 1 day",
-   "refresh": "nightly on the etl service, trailing 14 days replaced; --backfill loads 120 days",
-   "coverage": "pages with 20 or more sessions in the pulled range",
+   "source": "etl/landing_funnel.py: Upstack /api/query-funnel, same visitor, one page and one day per request",
+   "refresh": "nightly on the etl service, last 3 days replaced; --checkouts-only re-pulls 120 days and resumes",
+   "coverage": "page-days with 5 or more sessions",
    "caveats": [
-    "A person is counted on their first day of the pulled range; one who also saw another page can be counted for its checkout."
+    "A person who also saw another page can be counted for its checkout. Rows written before 2026-12-02 and not yet re-pulled undercount (trend view)."
    ],
    "like": null,
    "domain": null,
@@ -33991,6 +33991,90 @@
      "type": "integer",
      "nullable": false,
      "description": "People who went on to start a Shopify checkout."
+    }
+   ],
+   "examples": []
+  },
+  {
+   "name": "public.nc_funnel_values",
+   "schema": "public",
+   "relation": "nc_funnel_values",
+   "kind": "table",
+   "group": "upstack",
+   "purpose": "Counts for the NC conversion page (/nc-conversion): funnel steps per period, product, checkout and source.",
+   "grain": "one row per (grain, period start, product, checkout, source, step)",
+   "primary_key": [
+    "grain",
+    "period_start",
+    "product",
+    "checkout",
+    "source",
+    "step"
+   ],
+   "foreign_keys": [],
+   "source": "etl/nc_funnel.py (Upstack); etl/nc_funnel_load.py (Checkout Champ and Shopify sessions, loaded by hand)",
+   "refresh": "Upstack nightly; the other two only when loaded by hand",
+   "coverage": "from 2026-09; see docs/NC_CONVERSION.md",
+   "caveats": [
+    "People counts do not add across days or sources: never SUM across grains or sources (purchase day rows are orders and do add).",
+    "Checkout Champ days are Eastern; the rest Pacific."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "grain",
+     "type": "text",
+     "nullable": false,
+     "description": "day, week (Monday) or month."
+    },
+    {
+     "name": "period_start",
+     "type": "date",
+     "nullable": false,
+     "description": "First day of the period."
+    },
+    {
+     "name": "data_to",
+     "type": "date",
+     "nullable": false,
+     "description": "Last day the value covers."
+    },
+    {
+     "name": "product",
+     "type": "text",
+     "nullable": false,
+     "description": "all, beef-liver, vita-bull or boneflex."
+    },
+    {
+     "name": "checkout",
+     "type": "text",
+     "nullable": false,
+     "description": "all, champ or shopify."
+    },
+    {
+     "name": "source",
+     "type": "text",
+     "nullable": false,
+     "description": "upstack, champ or shopify."
+    },
+    {
+     "name": "step",
+     "type": "text",
+     "nullable": false,
+     "description": "Funnel step key."
+    },
+    {
+     "name": "value",
+     "type": "integer",
+     "nullable": false,
+     "description": "People, customers or orders."
+    },
+    {
+     "name": "loaded_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the row was written."
     }
    ],
    "examples": []

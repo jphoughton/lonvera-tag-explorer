@@ -35,8 +35,10 @@ NEW = {"field": "orders.customer_type", "op": "in", "value": ["new_customer"]}
 WEB = {"field": "orders.source_name", "op": "equals", "value": "web"}
 NOT_WEB = {"field": "orders.source_name", "op": "not_equals", "value": "web"}
 SHOP_START = {"eventName": "initiate_checkout", "where": {"and": [{"field": "events.page_host", "op": "equals", "value": "lonvera.com"}]}}      # Checkout Champ fires the event too, on its own host
-CHECKOUT_DAYS = 14                  # days of observed checkouts re-pulled nightly
-MIN_CHECKOUT_PAGE_VISITS = 20
+CHECKOUT_DAYS = 14                  # days of checkout starts re-pulled nightly
+PAGE_CHECKOUT_DAYS = 3              # days of per-page checkouts re-pulled nightly (two queries a page per day)
+MIN_PAGE_DAY_VISITS = 5             # a page with fewer sessions that day is not asked
+SINGLE_DAY_KEY = "page_checkout_single_day_from"
 CHAMP_PREFIX = {v: k for k, v in lv.CHECKOUT_PRODUCT.items()}
 COLUMNS = ["date_from", "date_to", "level", "product", "checkout", "path", "visitors", "atc", "checkout_started", "purchases"]
 
@@ -86,17 +88,12 @@ class Funnels:
         got = rows[0]["stepCounts"] if rows else [0, 0]
         return int(got[0]), int(got[1])
 
-    def daily(self, lo, hi, first_step: dict, then: dict) -> dict[dt.date, int]:
-        """{day: people who reached the second step}, each person on their first day of the range."""
-        rows = self._ask(lo, hi, first_step, then, None, view="trend", trend={"granularity": "day"})
-        return {dt.date.fromisoformat(r["bucket"][:10]): int(r["stepCounts"][1]) for r in rows}
-
-    def _ask(self, lo, hi, first_step, then, order_filters, **more) -> list[dict]:
+    def _ask(self, lo, hi, first_step, then, order_filters) -> list[dict]:
         wait = self._last + self.pace - time.monotonic()
         if wait > 0:
             time.sleep(wait)
         body = {"pixelId": self.client.pixel, "steps": [first_step, then], "dateRange": {"start": lo.isoformat(), "end": hi.isoformat()},
-                "timezone": upstack_api.TIMEZONE, "link": "visitor", "windowDays": 1, **more}
+                "timezone": upstack_api.TIMEZONE, "link": "visitor", "windowDays": 1}
         if order_filters:
             body["orderFilters"] = {"and": order_filters}
         self._last = time.monotonic()
@@ -107,25 +104,37 @@ class Funnels:
         return rows
 
 
-def pull_checkouts(conn, funnels: Funnels, rules, since: dt.date, until: dt.date, dry_run: bool = False) -> int:
-    """page_checkout_daily: per landing page and day, people who went on to a Checkout Champ checkout address and to a Shopify checkout. Two queries a page per 90 days."""
+def pull_checkouts(conn, funnels: Funnels, rules, since: dt.date, until: dt.date, dry_run: bool = False, resume: bool = False) -> int:
+    """page_checkout_daily: per landing page and day, people who went on to a Checkout Champ checkout address and to a Shopify checkout. Two queries a page per day, newest day first:
+    Upstack's day-by-day "trend" view counts a person only on their first day of the range, so it undercounts every later day. With `resume`, days already asked this way are skipped
+    (app_meta key SINGLE_DAY_KEY holds the earliest one)."""
     total = 0
-    while since <= until:
-        end = min(until, since + dt.timedelta(days=MAX_DAYS - 1))
-        got = conn.execute("SELECT path FROM page_visits_daily WHERE day BETWEEN %s AND %s GROUP BY path HAVING sum(visits) >= %s", (since, end, MIN_CHECKOUT_PAGE_VISITS)).fetchall()
+    done = conn.execute("SELECT value FROM app_meta WHERE key = %s", (SINGLE_DAY_KEY,)).fetchone()
+    done = dt.date.fromisoformat(done[0]) if done and done[0] else None
+    day = until
+    if resume and done:
+        day = min(until, done - dt.timedelta(days=1))
+    while day >= since:
+        got = conn.execute("SELECT path FROM page_visits_daily WHERE day = %s GROUP BY path HAVING sum(visits) >= %s ORDER BY path", (day, MIN_PAGE_DAY_VISITS)).fetchall()
+        rows = []
         for (path,) in got:
             if not path.startswith("/") or not rules.is_landing(path) or lv.checkout_slug(path):
                 continue
             first = _view([path])
-            champ = funnels.daily(since, end, first, champ_checkout_step(rules.product(path)))
-            shop = funnels.daily(since, end, first, SHOP_START)
-            rows = [(d, path, champ.get(d, 0), shop.get(d, 0)) for d in sorted(set(champ) | set(shop)) if champ.get(d) or shop.get(d)]
-            if not dry_run:
-                with conn.transaction():
-                    conn.execute("DELETE FROM page_checkout_daily WHERE path = %s AND day BETWEEN %s AND %s", (path, since, end))
-                    db.bulk_copy(conn, "page_checkout_daily", ["day", "path", "champ", "shopify"], rows)
-            total += len(rows)
-        since = end + dt.timedelta(days=1)
+            champ = funnels.counts(day, day, first, champ_checkout_step(rules.product(path)))[1]
+            shop = funnels.counts(day, day, first, SHOP_START)[1]
+            if champ or shop:
+                rows.append((day, path, champ, shop))
+        if got and not dry_run:
+            with conn.transaction():
+                conn.execute("DELETE FROM page_checkout_daily WHERE day = %s", (day,))
+                db.bulk_copy(conn, "page_checkout_daily", ["day", "path", "champ", "shopify"], rows)
+                if done is None or day < done:          # the marker only moves back, and only over an unbroken run of days
+                    if done is None or day >= done - dt.timedelta(days=1):
+                        conn.execute("INSERT INTO app_meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", (SINGLE_DAY_KEY, day.isoformat()))
+                        done = day
+        total += len(rows)
+        day -= dt.timedelta(days=1)
     return total
 
 
@@ -220,6 +229,7 @@ def main(argv=None) -> None:
     ap.add_argument("--since", type=dt.date.fromisoformat, help="first day of the backfill (default: 120 days)")
     ap.add_argument("--backfill", action="store_true", help="also every whole week and month not stored yet")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--checkouts-only", action="store_true", help="only re-pull page_checkout_daily (resumes where it stopped)")
     a = ap.parse_args(argv)
     until = a.until or dt.datetime.now(ZoneInfo(upstack_api.TIMEZONE)).date() - dt.timedelta(days=1)
     with db.JobRun(JOB) as job, db.connect(autocommit=True) as conn:
@@ -227,10 +237,16 @@ def main(argv=None) -> None:
         funnels = Funnels(upstack_api.Client())
         todo = windows(until)
         since = a.since or until - dt.timedelta(days=BACKFILL_DAYS - 1)
+        if a.checkouts_only:
+            n = pull_checkouts(conn, funnels, rules, since, until, a.dry_run, resume=True)
+            job.stats = {"until": until.isoformat(), "since": since.isoformat(), "calls": funnels.client.calls, "checkout_day_rows": n, "dry_run": a.dry_run}
+            job.rows_written, job.data_through = 0 if a.dry_run else n, until
+            return
         seen_since = since if a.backfill else until - dt.timedelta(days=CHECKOUT_DAYS - 1)
         checkout_rows, failed_checkouts = 0, None
         try:                                    # first: the rows below are grouped by the checkout seen
-            checkout_rows = pull_checkouts(conn, funnels, rules, seen_since, until, a.dry_run)
+            page_since = since if a.backfill else until - dt.timedelta(days=PAGE_CHECKOUT_DAYS - 1)
+            checkout_rows = pull_checkouts(conn, funnels, rules, page_since, until, a.dry_run)
         except upstack_api.UpstackError as e:
             failed_checkouts = f"observed checkouts: {e}"[:200]
         try:

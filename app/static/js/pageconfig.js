@@ -46,6 +46,8 @@ export const PAGES = [
   { id: 'pages', re: /^\/pages\/?$/, filters: ['platform', 'range', 'stage'], parent: ({ G }) => platformUrl('/', 'meta', G), defaults: { window: '30d' }, skipDefaultsWhen: (p) => hasDateWindow(p) || p.window === 'launch' },
   // Landing pages: the range only; it opens on the last 7 days
   { id: 'landing-pages', re: /^\/landing-pages\/?$/, filters: ['range'], parent: toOverview, defaults: { window: '7d' }, skipDefaultsWhen: (p) => hasDateWindow(p) || p.window === 'launch' },
+  // New-customer conversion: its own grain, product and checkout controls
+  { id: 'nc-conversion', re: /^\/nc-conversion\/?$/, filters: [], parent: toOverview },
   { id: 'campaigns', re: /^\/campaigns\/?$/, filters: ALL_FILTERS, parent: ({ G }) => platformUrl('/', currentPlatform(), G) },
   // Test to scale is about stages and has no comparison; it opens on the last 30 days
   { id: 'promotions', re: /^\/promotions\/?$/, filters: ['platform', 'source', 'range'], parent: toOverview, defaults: { window: '30d' }, skipDefaultsWhen: (p) => hasDateWindow(p) || p.window === 'launch' },
