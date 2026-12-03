@@ -91,6 +91,15 @@ def test_numbers_match_the_api_and_the_total_row_adds_up(page):
     assert re.search(r"add up to \$[\d,]+ of \$[\d,]+ total new-customer revenue", page.locator("[data-testid=noattr-tie]").inner_text())
 
 
+def test_opening_the_page_asks_for_the_status_once(page):
+    """Two requests raced: the slower answer put the page-wide footer back over "data through Nov 7"."""
+    seen = []
+    page.on("request", lambda r: r.url.split("?")[0].endswith("/api/status") and seen.append(r.url))
+    goto(page, "?window=30d")
+    expect(page.locator("#source")).to_contain_text("data through Nov 7")
+    assert len(seen) == 1, seen
+
+
 def test_since_launch_and_custom_ranges_work(page):
     goto(page, "?window=30d")
     page.goto("/no-attribution?from=2026-10-01&to=2026-10-07")

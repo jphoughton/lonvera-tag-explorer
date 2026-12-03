@@ -456,7 +456,16 @@ export function windowInfoFallback(p, st) {
   return { a, b };
 }
 
-export async function loadStatus(signal) {
+// One /api/status at a time: a page that needs it while the shell's request is still out waits for that one. A second request let the slower answer rewrite
+// the footer after the page had already set its own.
+let statusPending = null;
+export function loadStatus(signal) {
+  const p = fetchStatus(signal).finally(() => { if (statusPending === p) statusPending = null; });
+  statusPending = p;
+  return p;
+}
+
+async function fetchStatus(signal) {
   try {
     status = await api('/api/status', null, { signal });
     authDisabled = status.auth === 'disabled';
@@ -482,6 +491,6 @@ export async function loadStatus(signal) {
   }
 }
 export function getStatus() { return status; }
-export async function ensureStatus(signal) { return status || loadStatus(signal); }
+export async function ensureStatus(signal) { return status || statusPending || loadStatus(signal); }
 export function clearStatus() { status = null; renderStaleBanner(null); if (statusEl) statusEl.textContent = ''; if (userEl) { userEl.textContent = ''; userEl.hidden = true; } const src = document.getElementById('source'); if (src) src.hidden = true; }
 export { cleanParams, qs };
