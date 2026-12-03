@@ -14,7 +14,7 @@ from flask import jsonify, request
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from app import landing_test as T, landing_view as M, queries as q            # noqa: E402
+from app import landing_test as T, lp_funnel_view as F, queries as q            # noqa: E402
 
 D = dt.date
 LAST = D(2026, 11, 2)
@@ -103,7 +103,10 @@ def register(app, deps):
         try:
             meta = q.DataMeta(daily_start=D(2026, 5, 6), data_through=LAST, impressions_from=D(2026, 5, 6))
             w = q.parse_window({k: request.args[k] for k in ("window", "from", "to") if k in request.args}, meta)
-            return jsonify(M.build(MemSource(), w, meta))
+            lo, hi = w.span(meta)
+            rows = [{"day": lo + dt.timedelta(days=i), "product": p, "spend": 1000.0, "sessions": 400, "atc": 40, "checkouts": 20, "purchases": 5, "aov": 80.0, "loaded_at": None}
+                    for i in range((min(hi, LAST) - lo).days + 1) for p, _n in F.PRODUCTS]
+            return jsonify({**F.payload(rows, lo, hi, hi), "window": w.info(meta)})
         except q.ApiError as e:
             raise Bad(e.message)
 

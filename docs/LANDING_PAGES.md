@@ -69,55 +69,21 @@ API: `GET /api/landing-pages?window=7|30&top=5` (pages ordered by spend, each wi
 
 # The Landing pages view (`/landing-pages`)
 
-New customers only. No customer, order or revenue is traced to an ad. Navigation: Performance, then Landing pages.
+One funnel table for all products and one each for Beef Liver, Vital Bull and Boneflex (Vita Belle counts in the total only). Metrics are rows, Pacific days are columns, then a window total (counts and money summed first, ratios from the sums). Checkout Champ and Shopify are combined. Upstack only: no Shopify or Checkout Champ database. The page reads `lp_funnel_daily` (migration 303) and never calls Upstack; `app/lp_funnel_view.py` builds the payload for `GET /api/landing-pages/summary?window=|from&to`.
 
-The page: a date picker (opens on 7 days); headline spend, new customers, CPA, cost per visitor, revenue, ROAS; one collapsible table product, checkout (actual orders); a Pages table product, checkout, page (Upstack people); a day-by-day table (days as columns); a checkout test card per product; link routing behind "Where traffic goes".
+Rows: Spend, Sessions, Cost per session, Add to carts, Add to cart rate (ATC / sessions), Cost per add to cart, Checkout starts, Session to checkout, Add to cart to checkout, Purchases, Checkout to purchase, Session to purchase, CPA, ROAS.
 
-| Section | API | Code |
-|---|---|---|
-| Headline, table, by day | `GET /api/landing-pages/summary?window=\|from&to` | `app/landing_view.py` |
-| Checkout test (from 2026-12-02 17:36 Pacific) | `GET /api/landing-pages/test` | `app/landing_test.py` |
-| Routing map | `GET /api/landing-pages/routing` | `app/landing_test.py` |
+## Definitions (`etl/lp_funnel.py`)
 
-## Sources and rules
+* **Spend.** All products: `channel.spend`. A product: that day's `channel.spend` x the product's named Meta spend / all named Meta spend, from `meta.spend` by campaign and ad set. The product is read from the ad set name, then the campaign name. Google and mixed-product ad sets are therefore shared out in proportion.
+* **Sessions.** `/api/query-funnel`, `link=session`, page_view on the product's landing paths, all in one query (`landing_funnel.plan` product and total levels, checkout addresses excluded).
+* **Add to carts.** Session-linked, then `add_to_cart`. On Checkout Champ this mostly records the checkout page loading.
+* **Checkout starts.** Session-linked, then Shopify `initiate_checkout` on lonvera.com, plus (asked separately) the Checkout Champ checkout page view.
+* **Purchases.** New customers only, visitor link, 1 day window.
+* **CPA** = spend / purchases. **ROAS** = purchases x the day's store-wide `orders.new_customer_total_aov` / spend.
 
-| Figure | Source |
-|---|---|
-| Headline new customers and revenue | `analytics.orders_daily` |
-| Headline spend | `analytics.meta_ad_daily` plus `google_daily` |
-| Product and checkout orders and revenue | `landing_new_orders` (by product bought, by checkout used) |
-| Page results (Pages table) | `landing_funnel`: Upstack person-linked funnels (below). The summary payload still carries the older page rows (store orders by first page); the view no longer shows them |
-| Visits, add to cart, checkout started | `page_visits_daily` (Upstack distinct sessions by path), `etl.page_visits` |
-| Spend by page | each ad's Meta spend split by where its visits landed, `page_ad_visits` (same job); ads with no such visit are "Spend not matched to a page"; Google is its own row |
+## Runs
 
-CPA = spend / new customers; ROAS = new-customer revenue / spend; cost per visitor = spend / visits. A session on two pages counts on both. Blank means unknown; the reason is on hover. Visit totals are blank when visits are not loaded for every day of the range.
+Nightly on the etl service: the last 3 days. Hourly on the live service: `--today` (shown as its own column, not in the total). Backfill, one day per set of requests (Upstack allows 30 funnel queries a minute): `python -m etl.lp_funnel --since 2026-11-01`.
 
-Checkout of a page = observed, per day: `page_checkout_daily` (`etl.landing_funnel`) holds how many of the page's visitors went on to a Checkout Champ checkout address and to a Shopify `initiate_checkout` on lonvera.com (asked one page and one day at a time; Upstack's day-by-day trend view counts a person only once per range). Nightly the last 3 days; `python -m etl.landing_funnel --checkouts-only` re-pulls history and resumes. 70% on one side with 5 or more starters names the day, otherwise it is mixed or filled from a named day within 7 days; no buy-button list is kept. The Breakdown card divides each page's visits and spend between the checkouts by day. The projection card works on any range: a product's day counts when at most 10% of its visits are unclear, a checkout counts on a day when it had 10% or more of them, and each row prints the days it used.
-
-## Page results (Upstack people), `etl.landing_funnel`, migration 294
-
-One source for both checkouts: Upstack `/api/query-funnel`, same visitor, 1 day window, purchase step limited to new customers (`orders.customer_type in [new_customer]`; the `equals` operator is rejected by the API). Visitors = people who viewed the page. Checkout started = `initiate_checkout` (Shopify pages) or a view of `/<bl|vb|bf>/checkout(-a|-b)` (Checkout Champ pages, which send no checkout event). Add to cart: Shopify pages only. A page that used both checkouts in a range gets no add to cart or checkout started, and sits outside the checkout groups. No revenue per funnel exists in the API, so no AOV or ROAS per page.
-
-Person counts are not additive, so only set ranges are stored (1, 7, 14, 30, 60, 90 days, month to date, whole weeks and months); group rows are their own funnels (unique people). 90 days is the API limit for person-linked funnels; 30 queries a minute (the job paces at 25). Pages under 50 sessions in a range get no row of their own. A buyer who saw two pages counts on both.
-
-CPA = the page's placed ad spend / new-customer purchases. Coverage line = Upstack buyers reached from any landing page, split by `orders.source_name` (web = Shopify), against actual new-customer orders per checkout. No order is traced to an ad.
-
-## Checkout test rules
-
-Whole Pacific days from 2026-12-03 up to the last day complete in both orders and spend. Visitors: `ccnew` k / s for the two sides, `new` a / b / c for pages under a page split. Orders: Checkout Champ side = every Checkout Champ first order of the product (other pages feed it too; the page shows how many); Shopify side = online store first orders whose landing path is a test page and carry its `lvr` tag. Verdict "Too early" until each side has 50 orders and 7 whole days; then a two-proportion z-test at 5%. Also shown: 95% confidence interval, Welch test on revenue per visitor, sample-ratio check, visitors needed for 80% power at a 15% relative difference.
-
-## Backfill (run once after deploy; safe to repeat)
-
-Page results: `railway run -s etl sh -c 'DATABASE_URL="$DATABASE_PUBLIC_URL" .venv/bin/python -m etl.landing_funnel --backfill'` (after `page_visits`; about an hour or more).
-
-From a laptop in the linked repository, after the deploy has applied migrations 292 and 293:
-
-```
-railway run -s etl sh -c 'DATABASE_URL="$DATABASE_PUBLIC_URL" .venv/bin/python -m etl.page_visits --days 120'
-railway run -s etl sh -c 'DATABASE_URL="$DATABASE_PUBLIC_URL" .venv/bin/python -m etl.landing_pages --no-pages'    # ad to page map
-DATABASE_PUBLIC_URL="$(railway run -s etl printenv DATABASE_PUBLIC_URL)" railway run -s feeds sh -c 'DATABASE_URL="$DATABASE_PUBLIC_URL" .venv/bin/python -m etl.landing_orders --days 120'
-```
-
-The orders pull needs the `feeds` service's ExpandFi login, and `feeds` has no public database address, hence the third form. If it is not run by hand, the first nightly `feeds` run pulls the 120 days itself.
-
-Until these have run the page shows blanks. `--dry-run` on each writes no data.
+The checkout test and routing endpoints (`/api/landing-pages/test`, `/routing`, `app/landing_test.py`) remain; the page shows the routing map only. `etl.landing_funnel` is no longer scheduled; its tables keep what they hold.

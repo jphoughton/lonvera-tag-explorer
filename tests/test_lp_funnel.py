@@ -1,0 +1,61 @@
+"""The /landing-pages funnel: how a day is pulled (etl/lp_funnel.py) and how days are shown and summed (app/lp_funnel_view.py)."""
+import datetime as dt
+from pathlib import Path
+
+from app import lp_funnel_view as V
+from etl import landing_funnel as lf, lp_funnel as E
+
+D = dt.date
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_spend_is_named_by_ad_set_then_campaign_and_the_rest_is_shared_out():
+    assert E.named_product("Oct/Nov Winners", "BeefLiver_WW_Scaling") == "beef-liver"
+    assert E.named_product("Liver Champions - 7DC", "") == "beef-liver"
+    assert E.named_product("VitaBelle | Internal", "All_WW_Testing") == "vita-belle"
+    assert E.named_product("Vital Bull | Madre", "All_WW_Testing") == "vita-bull"
+    assert E.named_product("All_WW_Internal_R1-R4-Statics", "All_WW_Testing_CostCaps") is None
+    row = lambda adset, spend: {"adsetName": adset, "campaignName": "All_WW_Testing", "meta.spend": spend}
+    got = E.allocate(1000.0, [row("BeefLiver_x", 300), row("Boneflex_x", 100), row("VitaBelle_x", 100), row("All_x", 400)])
+    assert got == {"all": 1000.0, "beef-liver": 600.0, "vita-bull": 0.0, "boneflex": 200.0}
+
+
+def test_counts_link_sessions_add_both_checkouts_and_buy_as_new_customers():
+    class Client:
+        pixel, calls = "px", 0
+
+        def __init__(self):
+            self.bodies = []
+
+        def post(self, path, body, what):
+            self.bodies.append(body)
+            return {"orderFiltersApplied": "orderFilters" in body, "rows": [{"stepCounts": [100, 7]}]}
+
+    client, day = Client(), D(2026, 12, 1)
+    got = E.counts(lf.Funnels(client, pace=0), day, "beef-liver", ["/pages/try-beef-liver"])
+    assert got == (100, 7, 14, 7)
+    assert [b["link"] for b in client.bodies] == ["session", "session", "session", "visitor"]
+    assert client.bodies[1]["steps"][1] == lf.SHOP_START and "/bl/checkout" in client.bodies[2]["steps"][1]["where"]["and"][0]["value"]
+    assert client.bodies[3]["orderFilters"] == {"and": [lf.NEW]}
+
+
+def row(day, product="all", spend=100.0, sessions=50, atc=10, checkouts=8, purchases=2, aov=80.0):
+    return {"day": day, "product": product, "spend": spend, "sessions": sessions, "atc": atc, "checkouts": checkouts, "purchases": purchases, "aov": aov, "loaded_at": None}
+
+
+def test_totals_take_ratios_from_sums_and_today_is_left_out():
+    lo, hi, today = D(2026, 11, 29), D(2026, 12, 2), D(2026, 12, 3)
+    rows = [row(D(2026, 12, 1), spend=100, purchases=1, aov=50), row(D(2026, 12, 2), spend=500, purchases=4, aov=100), row(today, spend=999)]
+    got = V.payload(rows, lo, hi, today)
+    assert [c["key"] for c in got["columns"]] == ["2026-12-01", "2026-12-02", "2026-12-03", "total"] and got["columns"][2]["partial"]
+    every = got["tables"][0]["values"]
+    assert every["spend"][-1] == 600 and every["cpa"] == [100.0, 125.0, 499.5, 120.0] and every["roas"][-1] == 0.75
+    assert [m["label"] for m in got["metrics"]] == ["Spend", "Sessions", "Cost per session", "Add to carts", "Add to cart rate", "Cost per add to cart", "Checkout starts",
+                                                    "Session to checkout", "Add to cart to checkout", "Purchases", "Checkout to purchase", "Session to purchase", "CPA", "ROAS"]
+    assert got["tables"][1]["values"]["spend"] == [None, None, None, None] and (got["days_held"], got["days_in_range"]) == (2, 4)
+    assert V.payload([], lo, hi, today)["columns"] == []
+
+
+def test_nightly_and_hourly_scripts_run_the_pull():
+    assert "python -m etl.lp_funnel || echo" in (ROOT / "scripts" / "deploy" / "run_etl.sh").read_text()
+    assert "python -m etl.lp_funnel --today || echo" in (ROOT / "scripts" / "deploy" / "run_live.sh").read_text()

@@ -82,18 +82,18 @@ class Funnels:
     def __init__(self, client, pace: float = PACE_SECONDS):
         self.client, self.pace, self._last = client, pace, 0.0
 
-    def counts(self, lo, hi, first_step: dict, then: dict, order_filters: list | None = None) -> tuple[int, int]:
+    def counts(self, lo, hi, first_step: dict, then: dict, order_filters: list | None = None, link: str = "visitor") -> tuple[int, int]:
         """(people at step 1, of them people who reached the second step)."""
-        rows = self._ask(lo, hi, first_step, then, order_filters)
+        rows = self._ask(lo, hi, first_step, then, order_filters, link)
         got = rows[0]["stepCounts"] if rows else [0, 0]
         return int(got[0]), int(got[1])
 
-    def _ask(self, lo, hi, first_step, then, order_filters) -> list[dict]:
+    def _ask(self, lo, hi, first_step, then, order_filters, link: str = "visitor") -> list[dict]:
         wait = self._last + self.pace - time.monotonic()
         if wait > 0:
             time.sleep(wait)
         body = {"pixelId": self.client.pixel, "steps": [first_step, then], "dateRange": {"start": lo.isoformat(), "end": hi.isoformat()},
-                "timezone": upstack_api.TIMEZONE, "link": "visitor", "windowDays": 1}
+                "timezone": upstack_api.TIMEZONE, "link": link, "windowDays": 1}
         if order_filters:
             body["orderFilters"] = {"and": order_filters}
         self._last = time.monotonic()
