@@ -32,6 +32,19 @@ def test_wanted_periods():
     assert ("day", until, until) not in full and ("month", D(2026, 9, 1), D(2026, 9, 30)) in full
 
 
+def test_platform_spend_is_split_by_campaign_name():
+    class Client:
+        pixel = "p"
+
+        def post(self, path, body, what):
+            assert [m["measure"] for m in body["measures"]] == ["meta.spend", "meta.outbound_clicks"]
+            return {"results": [{"data": {"primary": [{"campaignName": "Beef Liver Scaling", "meta.spend": 10.5, "meta.outbound_clicks": 4},
+                                                      {"campaignName": "All_US", "meta.spend": 2, "meta.outbound_clicks": 1}]}}]}
+
+    got = {(r[3], r[6]): r[7] for r in N.pull_platform(Client(), D(2026, 12, 1), D(2026, 12, 1), pace=0)}
+    assert got[("all", "spend_cents")] == 1250 and got[("beef-liver", "spend_cents")] == 1050 and got[("boneflex", "clicks")] == 0 and got[("all", "clicks")] == 5
+
+
 def test_checkouts_are_asked_one_day_at_a_time():
     asked, written = [], []
 

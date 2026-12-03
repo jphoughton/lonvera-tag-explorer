@@ -1,4 +1,4 @@
-"""GET /api/nc-conversion: sources stay on their own rows, a missing count is None (never 0), and the coverage table flags a falling share."""
+"""GET /api/nc-conversion: Upstack rows only, a missing count is None (never 0), rate and CPA come from the same column."""
 from __future__ import annotations
 
 import datetime as dt
@@ -19,45 +19,48 @@ def test_a_missing_day_makes_the_sum_none():
     assert nc.total(series, D(2026, 11, 1), D(2026, 11, 3)) is None and nc.total(series, D(2026, 11, 3), D(2026, 11, 3)) == 1.0
 
 
-def test_coverage_flags_a_drop():
-    def col(i, source, actual):
-        cells = {k: {"v": None, "to": f"d{i}", "pct": None} for k, *_ in nc.ROWS}
-        cells["purchase_upstack"]["v"], cells["purchase"]["v"] = source, actual
-        return {"from": f"d{i}", "to": f"d{i}", "cells": cells, "anchor_to": lambda *a: None}
+def seed(pg, rows):
+    pg.execute("DELETE FROM nc_funnel_values")
+    for grain, start, to, product, checkout, source, step, value in rows:
+        pg.execute("INSERT INTO nc_funnel_values (grain, period_start, data_to, product, checkout, source, step, value) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                   (grain, start, to, product, checkout, source, step, value))
+    pg.commit()
 
-    got = nc.coverage([col(0, 90, 100), col(1, 92, 100), col(2, 91, 100), col(3, 60, 100), col(4, None, 100)])[0]["cells"]
-    assert [c["flag"] for c in got] == [False, False, False, True, False]
-    assert got[3]["gap"] == -40 and got[4]["share"] is None
+
+def wipe(pg):
+    pg.execute("DELETE FROM nc_funnel_values")
+    pg.commit()
 
 
 def test_september_product_rows_keep_the_address_based_upstack_counts(client, pg):
-    pg.execute("DELETE FROM nc_funnel_values")
-    pg.execute("INSERT INTO nc_funnel_values (grain, period_start, data_to, product, checkout, source, step, value) VALUES "
-               "('month', '2026-09-01', '2026-09-30', 'beef-liver', 'champ', 'upstack', 'reached', 50)")
-    pg.commit()
+    seed(pg, [("month", D(2026, 9, 1), D(2026, 9, 30), "beef-liver", "champ", "upstack", "reached", 50),
+              ("month", D(2026, 9, 1), D(2026, 9, 30), "beef-liver", "champ", "upstack", "purchase_tied", 10)])
     try:
         d = client.get("/api/nc-conversion?grain=month&product=beef-liver").get_json()
-        assert d["columns"][0]["from"] == "2026-09-01" and d["columns"][0]["cells"]["reached_champ"]["v"] == 50
+        cells = d["columns"][0]["cells"]
+        assert d["columns"][0]["from"] == "2026-09-01" and cells["reached_champ"] == 50 and cells["rate_champ"] == 0.2
+        assert not any(r["checkout"] == "shopify" or r["key"] == "cpa" for r in d["rows"])
     finally:
-        pg.execute("DELETE FROM nc_funnel_values")
-        pg.commit()
+        wipe(pg)
 
 
-def test_endpoint(client, pg):
+def test_endpoint_reads_upstack_only(client, pg):
     day = D(2026, 11, 30)
-    pg.execute("DELETE FROM nc_funnel_values")
-    pg.execute("INSERT INTO nc_funnel_values (grain, period_start, data_to, product, checkout, source, step, value) VALUES "
-               "('week', %s, %s, 'all', 'champ', 'upstack', 'reached', 50), ('week', %s, %s, 'all', 'champ', 'champ', 'contact', 40)", (day, day, day, day))
-    pg.commit()
+    rows = [("day", day, day, "all", c, "upstack", step, v) for c, step, v in (
+        ("all", "reached", 200), ("champ", "reached", 100), ("shopify", "reached", 100), ("all", "purchase", 50), ("champ", "purchase", 20), ("shopify", "purchase", 30),
+        ("all", "spend_cents", 500000), ("all", "clicks", 900))]
+    seed(pg, rows + [("day", day, day, "all", "champ", "champ", "contact", 40), ("day", day, day, "all", "shopify", "shopify", "visitors", 7)])
     try:
-        r = client.get("/api/nc-conversion?grain=week")
+        r = client.get("/api/nc-conversion?grain=day")
         assert r.status_code == 200, r.get_data(as_text=True)
         d = r.get_json()
-        assert {r["key"] for r in d["rows"]} >= {"spend", "contact", "purchase", "cpa"}
-        assert all(set(c["cells"]) >= {"visitors"} and c["cells"]["visitors"]["v"] is None for c in d["columns"])
+        assert d["rows"][0]["key"] == "rate_all" and "contact" not in {r["key"] for r in d["rows"]}
+        cells = d["columns"][-1]["cells"]
+        assert cells["rate_champ"] == 0.2 and cells["rate_shopify"] == 0.3 and cells["rate_all"] == 0.25
+        assert cells["spend"] == 5000 and cells["cpa"] == 100 and cells["visitors"] is None
+        assert d["columns"][0]["cells"]["spend"] is None and d["columns"][0]["cells"]["rate_all"] is None
         champ = client.get("/api/nc-conversion?checkout=champ").get_json()
         assert not any(r["checkout"] == "shopify" for r in champ["rows"])
         assert client.get("/api/nc-conversion?grain=year").status_code == 400
     finally:
-        pg.execute("DELETE FROM nc_funnel_values")
-        pg.commit()
+        wipe(pg)

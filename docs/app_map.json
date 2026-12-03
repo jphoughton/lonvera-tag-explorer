@@ -326,6 +326,14 @@
   {
    "service": "live",
    "order": 1,
+   "module": "etl.nc_funnel",
+   "args": "",
+   "fatal": true,
+   "note": ""
+  },
+  {
+   "service": "live",
+   "order": 1,
    "module": "etl.asset_sync",
    "args": "",
    "fatal": true,
@@ -571,11 +579,7 @@
   },
   {
    "module": "etl.nc_funnel",
-   "summary": "Upstack counts for the new-customer conversion view (/nc-conversion): table nc_funnel_values (migration 301), source 'upstack'."
-  },
-  {
-   "module": "etl.nc_funnel_load",
-   "summary": "Load the Checkout Champ and Shopify-session counts of the new-customer conversion view BY HAND (the app holds no credential for either)."
+   "summary": "Upstack counts for the NC conversion page (/nc-conversion): table nc_funnel_values (migration 301), source 'upstack'. The page reads nothing else."
   },
   {
    "module": "etl.own_ad_tags",

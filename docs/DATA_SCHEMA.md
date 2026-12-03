@@ -6773,14 +6773,14 @@ GROUP BY 1 ORDER BY 1 DESC;
 
 *table*
 
-**Purpose.** Counts for the NC conversion page (/nc-conversion): funnel steps per period, product, checkout and source.
+**Purpose.** Counts for the NC conversion page (/nc-conversion): Upstack funnel counts per period, product and checkout.
 
 - **Grain:** primary key `(grain, period_start, product, checkout, source, step)`; one row per (grain, period start, product, checkout, source, step)
-- **Source:** etl/nc_funnel.py (Upstack); etl/nc_funnel_load.py (Checkout Champ and Shopify sessions, loaded by hand)
-- **Refresh:** Upstack nightly; the other two only when loaded by hand
+- **Source:** etl/nc_funnel.py (Upstack)
+- **Refresh:** nightly on the etl service; today's day rows hourly on the live service
 - **Coverage:** from 2026-09; see docs/NC_CONVERSION.md
-- **Caveat:** People counts do not add across days or sources: never SUM across grains or sources (purchase day rows are orders and do add).
-- **Caveat:** Checkout Champ days are Eastern; the rest Pacific.
+- **Caveat:** People counts do not add across days: never SUM them across grains or days (purchase, spend_cents and clicks day rows do add).
+- **Caveat:** Rows with source champ or shopify are an old hand load that nothing reads: do not use them.
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
@@ -6789,9 +6789,9 @@ GROUP BY 1 ORDER BY 1 DESC;
 | `data_to` | date | no | Last day the value covers. |
 | `product` | text | no | all, beef-liver, vita-bull or boneflex. |
 | `checkout` | text | no | all, champ or shopify. |
-| `source` | text | no | upstack, champ or shopify. |
-| `step` | text | no | Funnel step key. |
-| `value` | integer | no | People, customers or orders. |
+| `source` | text | no | upstack (the only one read). |
+| `step` | text | no | visitors, reached, shipping, payment, purchase, purchase_tied, spend_cents or clicks. |
+| `value` | integer | no | People, orders, cents or clicks, by step. |
 | `loaded_at` | timestamptz | no | When the row was written. |
 
 ### public.checkout_starts_daily
