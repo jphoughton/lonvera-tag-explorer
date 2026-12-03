@@ -9,7 +9,7 @@ import { pageHeader } from '../ui/pagehead.js';
 const DASH = '–';
 const FORMAT = { money: fmt.money, money2: fmt.money2, int: fmt.int, rate: fmt.rate, roas: fmt.roas };
 const GROUP_START = new Set(['atc', 'checkouts', 'purchases', 'cpa']);          // a heavier rule above each funnel step
-const STORE_START = new Set(['new_customers', 'nc_per_session']);
+const STORE_START = new Set(['sessions_landing', 'new_customers', 'nc_per_session']);
 const failed = (e) => h('div', { class: 'ldg-error' }, `This section could not be loaded: ${e && e.message ? e.message : 'unknown error'}.`);
 
 function metricTable(d, metrics, values, testid, groups) {

@@ -75,5 +75,6 @@ def test_checkout_split_places_spend_by_sessions_and_the_same_day_table_adds_up(
     got = V.payload([row(day)], day, day, day, [{**row(day, spend=40), "checkout": "champ"}, {**row(day), "checkout": "none"}], [store])
     s = got["store"]["values"]
     assert (s["sessions_other"][-1], s["cpa"][-1], s["roas"][-1], s["aov"][-1]) == (356, 131.55, 0.64, 84.17)
-    assert [m["label"] for m in got["store"]["metrics"]][:3] == ["Sessions, landing pages", "Sessions, other", "Sessions, all"]
+    assert [m["label"] for m in got["store"]["metrics"]][:4] == ["Spend", "Sessions, landing pages", "Sessions, other", "Sessions, all"]
+    assert (s["cost_per_landing_session"][-1], s["cost_per_session"][-1]) == (2.13, 1.94)
     assert [c["name"] for c in got["tables"][0]["checkouts"]] == ["Shopify", "Checkout Champ", "No checkout identified"] and got["tables"][0]["checkouts"][1]["values"]["spend"][-1] == 40

@@ -22,7 +22,7 @@ def test_one_table_for_all_and_one_per_product(page):
     for product in ("all", "beef-liver", "vita-bull", "boneflex"):
         assert page.locator(f"[data-testid=landing-funnel-{product}] thead th").count() == 24
     assert total(page, "all", "spend") == "$22,000" and total(page, "all", "cpa") == "$200.00" and total(page, "boneflex", "roas") == "0.40"
-    assert total(page, "beef-liver-champ", "spend") == "$11,000" and page.locator("[data-testid=landing-store] tbody tr").count() == 10
+    assert total(page, "beef-liver-champ", "spend") == "$11,000" and page.locator("[data-testid=landing-store] tbody tr").count() == 12
     names = page.locator("[data-testid=landing-funnel-all] tbody th").all_inner_texts()
     assert names[0] == "Spend" and names[-2:] == ["CPA", "ROAS"] and len(names) == 14
     assert "Checkout Champ" in page.locator("[data-testid=landing-caption]").inner_text()
