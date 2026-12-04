@@ -6851,6 +6851,7 @@ GROUP BY 1 ORDER BY 1 DESC;
 - **Coverage:** from the first backfill
 - **Caveat:** sessions, atc and checkouts do not add across products; purchases are new customers within 1 day of a visit, so a buyer who saw two products counts on both.
 - **Caveat:** On Checkout Champ add to cart mostly records the checkout page loading.
+- **Caveat:** A product counts only its own landing pages with one determined checkout (from 2026-12-04, past days reloaded): the home page, shared pages, pages using both checkouts and undetermined pages are not counted.
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
@@ -6875,14 +6876,13 @@ GROUP BY 1 ORDER BY 1 DESC;
 - **Refresh:** with lp_funnel_daily
 - **Coverage:** from the first backfill
 - **Caveat:** sessions, atc, checkouts and purchases do not add across checkouts or products: one person can count in several. spend adds.
-- **Caveat:** From 2026-12-01 there are no none rows: unidentified pages count as shopify.
-- **Caveat:** none (before then) = pages whose checkout could not be seen, also by session over 7 days (fewer than 3 session-linked checkout starts, or both checkouts).
+- **Caveat:** A product counts only its own landing pages with one determined checkout (from 2026-12-04, past days reloaded): the home page, shared pages, pages using both checkouts and undetermined pages are not counted, and there are no none rows.
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | `day` | date | no | Pacific day. |
 | `product` | text | no | all, beef-liver, vita-bull or boneflex. |
-| `checkout` | text | no | shopify, champ or none. |
+| `checkout` | text | no | shopify or champ. |
 | `spend` | numeric(14,2) | no | The product's spend of the day times this group's share of its sessions; all: the products' added up (Vita Belle in). |
 | `sessions` | integer | no | Sessions that viewed a path of the group. |
 | `atc` | integer | no | Of them, the ones that added to cart. |

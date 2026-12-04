@@ -34240,7 +34240,8 @@
    "coverage": "from the first backfill",
    "caveats": [
     "sessions, atc and checkouts do not add across products; purchases are new customers within 1 day of a visit, so a buyer who saw two products counts on both.",
-    "On Checkout Champ add to cart mostly records the checkout page loading."
+    "On Checkout Champ add to cart mostly records the checkout page loading.",
+    "A product counts only its own landing pages with one determined checkout (from 2026-12-04, past days reloaded): the home page, shared pages, pages using both checkouts and undetermined pages are not counted."
    ],
    "like": null,
    "domain": null,
@@ -34321,8 +34322,7 @@
    "coverage": "from the first backfill",
    "caveats": [
     "sessions, atc, checkouts and purchases do not add across checkouts or products: one person can count in several. spend adds.",
-    "From 2026-12-01 there are no none rows: unidentified pages count as shopify.",
-    "none (before then) = pages whose checkout could not be seen, also by session over 7 days (fewer than 3 session-linked checkout starts, or both checkouts)."
+    "A product counts only its own landing pages with one determined checkout (from 2026-12-04, past days reloaded): the home page, shared pages, pages using both checkouts and undetermined pages are not counted, and there are no none rows."
    ],
    "like": null,
    "domain": null,
@@ -34343,7 +34343,7 @@
      "name": "checkout",
      "type": "text",
      "nullable": false,
-     "description": "shopify, champ or none."
+     "description": "shopify or champ."
     },
     {
      "name": "spend",
