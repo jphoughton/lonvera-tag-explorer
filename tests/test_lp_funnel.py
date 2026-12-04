@@ -64,11 +64,11 @@ def test_nightly_and_hourly_scripts_run_the_pull():
 def test_checkout_split_places_spend_by_sessions_and_the_same_day_table_adds_up():
     from app import landing_view as lv
     day = D(2026, 12, 2)
-    seen = lv.Checkouts([{"day": day, "path": "/a", "champ": 0, "shopify": 9}, {"day": day, "path": "/b", "champ": 9, "shopify": 0}, {"day": day, "path": "/c", "champ": 1, "shopify": 1}])
-    assert E.by_side(["/a", "/b", "/c"], seen, day) == {"shopify": ["/a"], "champ": ["/b"], "none": ["/c"]}
-    assert E.by_side(["/c"], seen, day, lambda p: E.session_side((1, 7))) == {"shopify": ["/c"]}
+    seen = lv.Checkouts([{"day": day, "path": "/a", "champ": 0, "shopify": 9}, {"day": day, "path": "/b", "champ": 9, "shopify": 0}, {"day": day, "path": "/c", "champ": 4, "shopify": 4}])
+    assert E.by_side(["/a", "/b", "/c"], seen, day) == {"shopify": ["/a"], "champ": ["/b"]}
+    assert E.by_side(["/c"], seen, day, lambda p: "shopify") == {}                     # seen on both: left out
+    assert E.by_side(["/d"], seen, day, lambda p: E.session_side((1, 7))) == {"shopify": ["/d"]}
     assert [E.session_side(x) for x in ((6, 1), (1, 2), (0, 2))] == ["champ", "none", "none"]
-    assert E.UNNAMED_IS_SHOPIFY == D(2026, 12, 1)
     assert [c["checkout"] for c in V.payload([row(day)], day, day, day, [{**row(day), "checkout": "shopify"}])["tables"][0]["checkouts"]] == ["shopify", "champ"]
     assert E.share(100.0, {"shopify": 3, "champ": 1}) == {"shopify": 75.0, "champ": 25.0} and E.share(10.0, {}) == {"none": 10.0}
     store = {"day": day, "sessions_all": 4065, "sessions_landing": 3709, "new_customers": 60, "nc_revenue": 5050, "spend": 7893}
@@ -98,3 +98,12 @@ def test_pull_button_does_not_start_twice_or_without_upstack(monkeypatch):
         R.start(None, config)
         assert len(started) == n
     assert "not configured" in R.start(None, {})["error"] and len(started) == 1
+
+
+def test_a_product_counts_only_pages_its_address_names():
+    from app import landing_view as lv
+    rules = lv.PageRules([{"ad_id": "1", "url": "https://lonvera.com/", "product": "vita-bull"}], {"vita-bull": "Vital Bull"})
+    got = E.landing_paths({"/": 100, "/vb/sp": 50, "/pages/vital-bull-lp": 5}, rules, {"vita-bull": "Vital Bull"})
+    assert got["vita-bull"] == ["/pages/vital-bull-lp", "/vb/sp"] and "/" in got["all"]
+    routes = [{"destinations": [{"url": "https://shop.lonvera.com/vb/sp", "checkout": "CheckoutChamp"}]}]
+    assert E.configured(routes) == {"/vb/sp": "champ"}

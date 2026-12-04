@@ -101,3 +101,8 @@ Rows: Spend, Sessions, Cost per session, Add to carts, Add to cart rate (ATC / s
 Nightly on the etl service: the last 3 days. Hourly on the live service: `--today` (shown as its own column, not in the total). Backfill, one day per set of requests (Upstack allows 30 funnel queries a minute): `python -m etl.lp_funnel --since 2026-11-01`.
 
 The checkout test and routing endpoints (`/api/landing-pages/test`, `/routing`, `app/landing_test.py`) remain; the page no longer shows the routing map. Its top card, Where traffic goes, is each product's share of landing page sessions by checkout (today so far, and the selected range). `etl.landing_funnel` is no longer scheduled; its tables keep what they hold.
+
+
+## Own pages only (Josh 2026-12-04)
+
+In the Where traffic goes card and the funnel tables a product counts only landing pages whose address names it and whose checkout is determined (observed that day, else the page's starts of the last 7 days, else the redirect's setting, else 90% of every checkout start ever seen from the page). The home page, ad-assigned shared pages, pages using both checkouts and undetermined pages are not counted. Spend is counted in full. The store table still counts all landing pages. This replaces the Dec 1 rule that sent unidentified pages to Shopify.
