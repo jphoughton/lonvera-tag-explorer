@@ -28,7 +28,7 @@ def test_one_table_for_all_and_one_per_product(page):
     assert "Checkout Champ" in page.locator("[data-testid=landing-caption]").inner_text()
     assert page.locator("[data-testid=nav-landing-pages]").get_attribute("aria-current") == "page"
     traffic = page.locator("[data-testid=landing-split]")
-    assert traffic.locator("[data-testid=landing-product]").count() >= 2 and traffic.locator("a").count() == 0
+    assert traffic.locator("[data-testid=landing-product]").count() >= 2 and traffic.locator(".ldg-entry").first.inner_text() == "All products" and traffic.locator("a").count() == 0
     assert "50%" in traffic.inner_text() and "Checkout Champ" in traffic.inner_text() and "Unidentified" not in traffic.inner_text()
 
 

@@ -90,7 +90,7 @@ function funnels(all, p) {
     h('div', { class: 'ldg-caption', 'data-testid': 'landing-caption' }, `${d.caption} ${d.split_caption}${short}`)];
 }
 
-// the checkout split set for new visitors, one line per product, from the routing map (the setting, not a count of visitors)
+// share of counted sessions by checkout: all products first (a session counts once per checkout), then each product
 // a product's sessions of one column, as one line per checkout; unidentified only when it rounds above 0%
 function sentTo(t, key, columns) {
   const i = columns.findIndex(key);
@@ -105,7 +105,7 @@ function sentTo(t, key, columns) {
 
 function traffic(summary) {
   if (!summary || !summary.columns.length) return null;
-  const products = summary.tables.filter((t) => t.product !== 'all').map((t) => {
+  const products = summary.tables.map((t) => {
     const parts = [['Today so far', sentTo(t, (c) => c.partial, summary.columns)], ['Selected range, without today', sentTo(t, (c) => c.key === 'total', summary.columns)]]
       .filter(([, lines]) => lines);
     return parts.length ? h('div', { 'data-testid': 'landing-product' }, h('div', { class: 'ldg-entry' }, t.name),
