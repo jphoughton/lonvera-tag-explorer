@@ -107,3 +107,12 @@ def test_a_product_counts_only_pages_its_address_names():
     assert got["vita-bull"] == ["/pages/vital-bull-lp", "/vb/sp"] and "/" in got["all"]
     routes = [{"destinations": [{"url": "https://shop.lonvera.com/vb/sp", "checkout": "CheckoutChamp"}]}]
     assert E.configured(routes) == {"/vb/sp": "champ"}
+
+
+def test_a_page_the_redirect_sends_to_keeps_its_checkout_even_when_visitors_reach_both():
+    from app import landing_view as lv
+    day = D(2026, 12, 3)
+    seen = lv.Checkouts([{"day": day, "path": "/pages/liver-a", "champ": 5, "shopify": 11}])
+    got = E.own_sides(None, day, {"beef-liver": ["/pages/liver-a"]}, seen, {"/pages/liver-a": "shopify"})
+    assert got["beef-liver"] == {"shopify": ["/pages/liver-a"]}
+    assert E.own_sides(None, D(2026, 11, 3), {"beef-liver": ["/pages/liver-a"]}, lv.Checkouts([{"day": D(2026, 11, 3), "path": "/pages/liver-a", "champ": 5, "shopify": 11}]), {"/pages/liver-a": "shopify"})["beef-liver"] == {}

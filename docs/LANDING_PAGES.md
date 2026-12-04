@@ -106,3 +106,5 @@ The checkout test and routing endpoints (`/api/landing-pages/test`, `/routing`, 
 ## Own pages only (Josh 2026-12-04)
 
 In the Where traffic goes card and the funnel tables a product counts only landing pages whose address names it and whose checkout is determined (observed that day, else the page's starts of the last 7 days, else the redirect's setting, else 90% of every checkout start ever seen from the page). The home page, ad-assigned shared pages, pages using both checkouts and undetermined pages are not counted. Spend is counted in full. The store table still counts all landing pages. This replaces the Dec 1 rule that sent unidentified pages to Shopify.
+
+From Dec 1 2026 a page the redirect sends to takes the redirect's checkout, even if its visitors reached both.

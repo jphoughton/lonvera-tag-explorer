@@ -185,7 +185,17 @@ def own_sides(funnels: lf.Funnels, day: dt.date, paths: dict, checkouts: lv.Chec
         side = session_side(session_starts(funnels, day, path))
         return side if side in SIDES else routes.get(path) or (history or {}).get(path)
 
-    return {product: by_side(paths.get(product, []), checkouts, day, fallback) for product in SPEND_PRODUCTS}
+    # since the redirect has run, a page it sends to takes its configured checkout: its visitors also reach the other one by moving between pages
+    fixed = routes if day >= lv.REDIRECT_SINCE else {}
+    out = {}
+    for product in SPEND_PRODUCTS:
+        mine = paths.get(product, [])
+        sides = by_side([p for p in mine if p not in fixed], checkouts, day, fallback)
+        for p in mine:
+            if p in fixed:
+                sides.setdefault(fixed[p], []).append(p)
+        out[product] = sides
+    return out
 
 
 def included(sides: dict[str, list[str]]) -> list[str]:
