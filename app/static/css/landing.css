@@ -30,10 +30,9 @@ details.ldg-section { padding: 14px 18px; }
 /* where traffic goes */
 .ldg-entry { font-weight: 650; overflow-wrap: anywhere; }
 .ldg-dest-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
-.ldg-dest-line a { overflow-wrap: anywhere; min-width: 0; }
 .ldg-share { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 46px; text-align: right; }
 @media (max-width: 560px) { .ldg-card { padding: 12px 12px 4px; } .ldg-scroll { margin: 0 -12px; } .ldg-table .labelcol { min-width: 140px; white-space: normal; } .ldg-table th:first-child, .ldg-table td:first-child { padding-left: 12px; } }
 .ldg-split { margin-top: 14px; padding-bottom: 12px; }
-.ldg-splits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 14px 24px; margin-bottom: 10px; font-variant-numeric: tabular-nums; align-items: start; }
+.ldg-splits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px 24px; margin-bottom: 10px; font-variant-numeric: tabular-nums; align-items: start; }
 .ldg-splits > * { min-width: 0; }
 .ldg-link { margin-top: 10px; }
