@@ -27,11 +27,9 @@ def test_one_table_for_all_and_one_per_product(page):
     assert names[0] == "Spend" and names[-2:] == ["CPA", "ROAS"] and len(names) == 15
     assert "Checkout Champ" in page.locator("[data-testid=landing-caption]").inner_text()
     assert page.locator("[data-testid=nav-landing-pages]").get_attribute("aria-current") == "page"
-    assert "50% Checkout Champ, 50% Shopify" in page.locator("[data-testid=landing-split]").inner_text()
-    routing = page.locator("[data-testid=landing-routing]")
-    assert routing.get_attribute("open") is None
-    routing.locator("summary").click()
-    assert "50%" in routing.inner_text()
+    traffic = page.locator("[data-testid=landing-split]")
+    assert traffic.locator("[data-testid=landing-product]").count() >= 2 and traffic.locator("a").count() >= 2
+    assert "50%" in traffic.inner_text() and "Checkout Champ" in traffic.inner_text()
 
 
 def test_today_can_be_added_alone_or_hidden_and_funnels_sit_side_by_side(page):
@@ -51,7 +49,7 @@ def test_today_can_be_added_alone_or_hidden_and_funnels_sit_side_by_side(page):
 def test_split_summary_and_pull_button(page):
     goto(page, "?window=7d")
     split = page.locator("[data-testid=landing-split]").inner_text()
-    assert "Set now: 50% Checkout Champ, 50% Shopify" in split and "Today\u2019s sessions: 50% Checkout Champ, 50% Shopify" in split
+    assert "Today\u2019s sessions: 50% Checkout Champ, 50% Shopify" in split
     assert split.count("Today\u2019s sessions") == 2                  # Vita Bull too, though the redirect spells it differently
     state = {"running": False, "finished_at": None, "error": "The last pull failed."}
     page.route("**/api/landing-pages/refresh", lambda route: route.fulfill(json=state))
@@ -75,7 +73,6 @@ def test_columns_by_week_or_month(page):
 def test_unreachable_services_show_error_states(page):
     page.route("**/api/landing-pages/routing", lambda route: route.fulfill(json={"status": "unavailable", "error": "The routing map cannot be shown.", "entries": [], "facts": []}))
     goto(page)
-    page.locator("[data-testid=landing-routing] summary").click()
     assert "cannot be shown" in page.locator("[data-testid=landing-routing-error]").inner_text()
 
 

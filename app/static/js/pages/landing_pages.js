@@ -103,39 +103,29 @@ function sentTo(t, key, columns) {
 
 const SLUG = { 'Beef Liver': 'beef-liver', 'Vita Bull': 'vita-bull', 'Vital Bull': 'vita-bull', Boneflex: 'boneflex' };     // the redirect and the tables spell names differently
 
-function splitSummary(d, summary) {
-  if (!d || d.status !== 'ok' || !d.entries.length) return null;
-  const pct = (n) => `${Math.round(n * 10) / 10}%`;
+const bare = (url) => url.replace(/^https?:\/\/(shop\.)?(lonvera\.com)?/, '');
+
+// one ad link or redirected page of a product, and every page it sends visitors to
+const linkMap = (e) => h('div', { class: 'ldg-link' }, h('div', { class: 'ldg-note' }, e.entry.replace(/^https?:\/\//, '')),
+  e.destinations.map((x) => h('div', { class: 'ldg-dest-line' }, h('span', { class: 'ldg-share' }, `${x.share}%`),
+    h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer' }, bare(x.url)),
+    h('span', { class: 'ldg-note' }, x.checkout === 'CheckoutChamp' ? 'Checkout Champ' : x.checkout))));
+
+function traffic(d, summary) {
+  const card = (...body) => h('section', { class: 'ldg-card ldg-split', 'data-testid': 'landing-split' }, h('h2', { class: 'ldg-title' }, 'Where traffic goes'), ...body);
+  if (!d || d.status !== 'ok') return card(h('div', { class: 'ldg-error', 'data-testid': 'landing-routing-error' }, (d && d.error) || 'The routing map cannot be shown.'));
+  if (!d.entries.length) return null;
   const products = new Map();
-  for (const e of d.entries) {
-    const champ = e.destinations.filter((x) => x.checkout === 'CheckoutChamp').reduce((a, x) => a + x.share, 0);
-    const shopify = e.destinations.filter((x) => x.checkout === 'Shopify').reduce((a, x) => a + x.share, 0);
-    const key = `${pct(champ)} Checkout Champ, ${pct(shopify)} Shopify`;
-    const mine = products.get(e.product) || new Map();
-    mine.set(key, [...(mine.get(key) || []), e.entry.replace(/^https?:\/\/(shop\.)?lonvera\.com/, '')]);
-    products.set(e.product, mine);
-  }
+  for (const e of d.entries) products.set(e.product, [...(products.get(e.product) || []), e]);
   const went = (product) => {
     if (!summary || !summary.columns.length) return [];
     const t = summary.tables.find((x) => x.product === SLUG[product]);
     return [['Today’s sessions', sentTo(t, (c) => c.partial, summary.columns)], ['Sessions, whole range', sentTo(t, (c) => c.key === 'total', summary.columns)]]
       .filter(([, v]) => v).map(([label, v]) => h('div', null, h('span', { class: 'ldg-note' }, `${label}: `), v));
   };
-  return h('section', { class: 'ldg-card ldg-split', 'data-testid': 'landing-split' }, h('h2', { class: 'ldg-title' }, 'Where each product’s visitors go'),
-    h('div', { class: 'ldg-splits' }, [...products].map(([product, splits]) => h('div', null, h('div', { class: 'ldg-entry' }, product),
-      // links of one product that differ are named
-      [...splits].map(([split, links]) => h('div', null, h('span', { class: 'ldg-note' }, 'Set now: '), split, splits.size > 1 ? h('span', { class: 'ldg-note' }, ` (${links.join(', ')})`) : null)),
-      went(product)))),
-    h('div', { class: 'ldg-note' }, 'Set now: share of new visitors on each ad link in the redirect today. Sessions: where each product’s landing page sessions actually were, from Upstack.'));
-}
-
-function routing(d) {
-  const body = !d || d.status !== 'ok'
-    ? h('div', { class: 'ldg-error', 'data-testid': 'landing-routing-error' }, (d && d.error) || 'The routing map cannot be shown.')
-    : h('div', { class: 'ldg-map' }, d.entries.map((e) => h('div', { class: 'ldg-card' }, h('div', { class: 'ldg-entry' }, e.entry.replace(/^https?:\/\//, '')),
-      e.destinations.map((x) => h('div', { class: 'ldg-dest-line' }, h('span', { class: 'ldg-share' }, `${x.share}%`),
-        h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer' }, x.url.replace(/^https?:\/\//, '')))))));
-  return h('details', { class: 'ldg-section ldg-card', 'data-testid': 'landing-routing' }, h('summary', null, 'Where traffic goes'), body);
+  return card(h('div', { class: 'ldg-splits' }, [...products].map(([product, entries]) => h('div', { 'data-testid': 'landing-product' }, h('div', { class: 'ldg-entry' }, product),
+    went(product), entries.map(linkMap)))),
+    h('div', { class: 'ldg-note' }, 'Percentages beside a page: share of new visitors the redirect sends there today. Sessions: where each product’s landing page sessions actually were, from Upstack.'));
 }
 
 export async function landingPagesPage(ctx) {
@@ -153,7 +143,6 @@ export async function landingPagesPage(ctx) {
   ctx.mount(h('div', { class: 'page', 'data-level': 'landing-pages' },
     pageHeader({ title: 'Landing pages', badge: 'New customers only' }),
     h('div', { class: 'crumbrow' }, breadcrumbs([{ label: 'Overview', href: href('/', globalParams(p)) }, { label: 'Landing pages' }])),
-    splitSummary(route.data, d),
-    d ? funnels(d, p) : failed(summary.error),
-    routing(route.data)));
+    traffic(route.data, d),
+    d ? funnels(d, p) : failed(summary.error)));
 }

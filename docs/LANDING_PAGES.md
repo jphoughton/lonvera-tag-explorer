@@ -100,4 +100,4 @@ Rows: Spend, Sessions, Cost per session, Add to carts, Add to cart rate (ATC / s
 
 Nightly on the etl service: the last 3 days. Hourly on the live service: `--today` (shown as its own column, not in the total). Backfill, one day per set of requests (Upstack allows 30 funnel queries a minute): `python -m etl.lp_funnel --since 2026-11-01`.
 
-The checkout test and routing endpoints (`/api/landing-pages/test`, `/routing`, `app/landing_test.py`) remain; the page shows the routing map only. `etl.landing_funnel` is no longer scheduled; its tables keep what they hold.
+The checkout test and routing endpoints (`/api/landing-pages/test`, `/routing`, `app/landing_test.py`) remain; the page shows the routing map only, grouped by product in the Where traffic goes card at the top (each link's destination pages, shares and checkout). `etl.landing_funnel` is no longer scheduled; its tables keep what they hold.
