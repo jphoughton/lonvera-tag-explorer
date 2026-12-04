@@ -91,58 +91,43 @@ function funnels(all, p) {
 }
 
 // the checkout split set for new visitors, one line per product, from the routing map (the setting, not a count of visitors)
+// a product's sessions of one column, as one line per checkout; unidentified only when it rounds above 0%
 function sentTo(t, key, columns) {
   const i = columns.findIndex(key);
   if (!t || i < 0) return null;
   const n = Object.fromEntries(t.checkouts.map((c) => [c.checkout, c.values.sessions[i] || 0]));
   const all = (n.champ || 0) + (n.shopify || 0) + (n.none || 0);
   if (!all) return null;
-  const pct = (x) => `${Math.round(((x || 0) / all) * 100)}%`;
-  return `${pct(n.champ)} Checkout Champ, ${pct(n.shopify)} Shopify${n.none ? `, ${pct(n.none)} unidentified` : ''}`;
+  return [['Shopify', n.shopify], ['Checkout Champ', n.champ], ['Unidentified', n.none]]
+    .map(([label, x]) => [label, Math.round(((x || 0) / all) * 100)])
+    .filter(([label, pct]) => label !== 'Unidentified' || pct > 0);
 }
 
-const SLUG = { 'Beef Liver': 'beef-liver', 'Vita Bull': 'vita-bull', 'Vital Bull': 'vita-bull', Boneflex: 'boneflex' };     // the redirect and the tables spell names differently
-
-const bare = (url) => url.replace(/^https?:\/\/(shop\.)?(lonvera\.com)?/, '');
-
-// one ad link or redirected page of a product, and every page it sends visitors to
-const linkMap = (e) => h('div', { class: 'ldg-link' }, h('div', { class: 'ldg-note' }, e.entry.replace(/^https?:\/\//, '')),
-  e.destinations.map((x) => h('div', { class: 'ldg-dest-line' }, h('span', { class: 'ldg-share' }, `${x.share}%`),
-    h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer' }, bare(x.url)),
-    h('span', { class: 'ldg-note' }, x.checkout === 'CheckoutChamp' ? 'Checkout Champ' : x.checkout))));
-
-function traffic(d, summary) {
-  const card = (...body) => h('section', { class: 'ldg-card ldg-split', 'data-testid': 'landing-split' }, h('h2', { class: 'ldg-title' }, 'Where traffic goes'), ...body);
-  if (!d || d.status !== 'ok') return card(h('div', { class: 'ldg-error', 'data-testid': 'landing-routing-error' }, (d && d.error) || 'The routing map cannot be shown.'));
-  if (!d.entries.length) return null;
-  const products = new Map();
-  for (const e of d.entries) products.set(e.product, [...(products.get(e.product) || []), e]);
-  const went = (product) => {
-    if (!summary || !summary.columns.length) return [];
-    const t = summary.tables.find((x) => x.product === SLUG[product]);
-    return [['Today’s sessions', sentTo(t, (c) => c.partial, summary.columns)], ['Sessions, whole range', sentTo(t, (c) => c.key === 'total', summary.columns)]]
-      .filter(([, v]) => v).map(([label, v]) => h('div', null, h('span', { class: 'ldg-note' }, `${label}: `), v));
-  };
-  return card(h('div', { class: 'ldg-splits' }, [...products].map(([product, entries]) => h('div', { 'data-testid': 'landing-product' }, h('div', { class: 'ldg-entry' }, product),
-    went(product), entries.map(linkMap)))),
-    h('div', { class: 'ldg-note' }, 'Percentages beside a page: share of new visitors the redirect sends there today. Sessions: where each product’s landing page sessions actually were, from Upstack.'));
+function traffic(summary) {
+  if (!summary || !summary.columns.length) return null;
+  const products = summary.tables.filter((t) => t.product !== 'all').map((t) => {
+    const parts = [['Today so far', sentTo(t, (c) => c.partial, summary.columns)], ['Selected range, without today', sentTo(t, (c) => c.key === 'total', summary.columns)]]
+      .filter(([, lines]) => lines);
+    return parts.length ? h('div', { 'data-testid': 'landing-product' }, h('div', { class: 'ldg-entry' }, t.name),
+      parts.map(([label, lines]) => h('div', { class: 'ldg-link' }, h('div', { class: 'ldg-note' }, label),
+        lines.map(([checkout, pct]) => h('div', { class: 'ldg-dest-line' }, h('span', { class: 'ldg-share' }, `${pct}%`), checkout))))) : null;
+  }).filter(Boolean);
+  if (!products.length) return null;
+  return h('section', { class: 'ldg-card ldg-split', 'data-testid': 'landing-split' }, h('h2', { class: 'ldg-title' }, 'Where traffic goes'),
+    h('div', { class: 'ldg-splits' }, products));
 }
 
 export async function landingPagesPage(ctx) {
   const { params: p, signal } = ctx;
   document.title = 'Landing pages · Lonvera';
   const settle = (q) => q.then((data) => ({ data }), (error) => ({ error }));
-  const opt = { signal };
-  const [summary, route] = await Promise.all([
-    settle(api('/api/landing-pages/summary', { ...apiWindow(p), group: p.group }, opt)),
-    settle(api('/api/landing-pages/routing', {}, opt)),
-  ]);
+  const summary = await settle(api('/api/landing-pages/summary', { ...apiWindow(p), group: p.group }, { signal }));
   if (!ctx.alive()) return;
   const d = summary.data;
   if (d) setRangeInfo(p, d.window || null, null, { unclassified: false });
   ctx.mount(h('div', { class: 'page', 'data-level': 'landing-pages' },
     pageHeader({ title: 'Landing pages', badge: 'New customers only' }),
     h('div', { class: 'crumbrow' }, breadcrumbs([{ label: 'Overview', href: href('/', globalParams(p)) }, { label: 'Landing pages' }])),
-    traffic(route.data, d),
+    traffic(d),
     d ? funnels(d, p) : failed(summary.error)));
 }
