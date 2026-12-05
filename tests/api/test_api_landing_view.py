@@ -136,3 +136,9 @@ def test_orders_pull_writes_and_can_run_twice(seeded, pg):
     assert stats["orders"] == 1 and stats["with_page"] == 1 and stats["with_redirect_tag"] == 1
     got = pg.execute("SELECT order_date, checkout, product, total_price, landing_path, redirect_tag FROM landing_new_orders").fetchall()
     assert [tuple(r) for r in got] == [(D(2026, 10, 2), "Shopify", "BeefLiver", 59, "/pages/try-beef-liver", "a")]
+
+
+def test_untagged_orders_count_only_on_copy_pages():
+    assert T.app_only("/pages/try-beef-liver-s")
+    assert not T.app_only("/pages/vital-bull-lp")
+    assert not T.app_only(None)

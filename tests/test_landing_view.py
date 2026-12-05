@@ -190,10 +190,10 @@ def test_readout_variants_projection_and_matching():
     v = {x["label"]: x for x in p["variants"]}
     champ, shop = v["Checkout Champ"], v["Shopify (all pages)"]
     assert champ["visitors"] == 220 and champ["orders"] == 44 and champ["cvr"] == 0.2 and champ["spend"] == 1100.0 and champ["cpa"] == 25.0 and champ["roas"] == 3.2
-    assert shop["visitors"] == 180 and shop["orders"] == 12
+    assert shop["visitors"] == 180 and shop["orders"] == 14
     assert v["Shopify page lonvera.com/pages/try-beef-liver-s (tag t)"]["visitors"] == 20 and v["Shopify page lonvera.com/pages/landing-a (tag b)"]["visitors"] == 104
     assert p["comparison"]["verdict"] == "Too early"
-    assert p["matching"] == {"online_orders": 16, "with_landing_address": 14, "with_tag": 12, "counted_for_shopify": 12, "on_test_pages": 14, "on_test_pages_tagged": 12}
+    assert p["matching"] == {"online_orders": 16, "with_landing_address": 14, "with_tag": 12, "counted_for_shopify": 14, "counted_by_page": 2, "on_test_pages": 14, "on_test_pages_tagged": 12}
     rows = {r["page"]: r for r in p["projection"]["rows"]}
     cc = rows["shop.lonvera.com/bl/sp"]
     assert cc["share"] == 0.5 and cc["spend"] == 1000.0 and cc["visitors"] == 200 and cc["orders"] == 40.0 and cc["cpa"] == 25.0 and cc["all_orders"] == 80.0
