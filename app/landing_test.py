@@ -41,6 +41,12 @@ Z_ALPHA, Z_POWER = 1.959964, 0.841621
 PRODUCT_SLUGS = {"Beef Liver": "beef-liver", "Vita Bull": "vita-bull", "Boneflex": "boneflex", "Vital Belle": "vita-belle"}
 PAGE_TAGS = ("a", "b", "c")
 
+
+def app_only(path) -> bool:
+    """A "-s" copy page: reached only through the redirect service, so an order that landed there is a test order even without the tag
+    (until 2026-12-04 the tag was the last parameter and fell past Shopify's 255-character landing address)."""
+    return bool(path) and path.endswith("-s")
+
 ROUTE_FACTS = [
     "The old page lonvera.com/pages/try-beef-liver is hidden: a redirect set in Shopify sends it to shop.lonvera.com/try-bl, which splits visitors again.",
     "Each visitor stays in their group for 30 days.",
@@ -49,8 +55,8 @@ ROUTE_FACTS = [
 PEEKING = "Checking the result every day raises the chance of calling a difference that is only chance; decide on the day the sample is reached."
 TEST_CAPTION = ("New customers only. Visitors: new visitors counted by the redirect service. Spend: Meta spend of the ads that link to the product’s entry links; because visitors are assigned at random, "
                 "cost per visitor is the same for every page of a product. Visitors who reach the redirected old page from email or search are counted too and lower the cost per visitor. "
-                "Orders: Checkout Champ side = every Checkout Champ first order of the product; Shopify side = online store first orders whose landing address carries the redirect tag. The two sides "
-                "are counted differently: an online store order without the tag is not counted for Shopify. Declined Checkout Champ cards never become orders. Conversion rate = orders divided by "
+                "Orders: Checkout Champ side = every Checkout Champ first order of the product; Shopify side = online store first orders whose landing address carries the redirect tag, or whose landing page is a copy page (address ending -s) reached only through the redirect. The two sides "
+                "are counted differently: an online store order without the tag on any other page is not counted for Shopify. Declined Checkout Champ cards never become orders. Conversion rate = orders divided by "
                 "visitors; AOV (average order value) = revenue divided by orders; projected CPA (cost per new customer) = cost per visitor divided by conversion rate; projected ROAS (return on ad spend) = revenue per visitor divided by cost "
                 "per visitor. This ROAS uses Shopify order revenue.")
 
@@ -320,9 +326,11 @@ def build_test(src, routes: list[dict] | None, visitors: list[dict] | None, toda
         shop_page_keys = {k[1] for k in pages if k[0] == "Shopify"}
         shop_tags = {(k[1], t) for k, p in pages.items() if k[0] == "Shopify" for t in p["tags"]}
         tagged = [o for o in online if (o.get("landing_path"), o.get("redirect_tag")) in shop_tags]
+        untagged = [o for o in online if not o.get("redirect_tag") and o.get("landing_path") in shop_page_keys and app_only(o.get("landing_path"))]
+        counted = tagged + untagged
         on_test_pages = [o for o in orders if o["checkout"] == "Shopify" and o.get("landing_path") in shop_page_keys]
         matching = {"online_orders": len(online), "with_landing_address": sum(1 for o in online if o.get("landing_path")), "with_tag": sum(1 for o in online if o.get("redirect_tag")),
-                    "counted_for_shopify": len(tagged), "on_test_pages": len(on_test_pages), "on_test_pages_tagged": sum(1 for o in on_test_pages if o.get("redirect_tag"))}
+                    "counted_for_shopify": len(counted), "counted_by_page": len(untagged), "on_test_pages": len(on_test_pages), "on_test_pages_tagged": sum(1 for o in on_test_pages if o.get("redirect_tag"))}
 
         variants, page_rows, page_stats = [], [], []
         for k, p in pages.items():
@@ -334,7 +342,7 @@ def build_test(src, routes: list[dict] | None, visitors: list[dict] | None, toda
                 for f in {(x["path"], x["tag"]) for x in p["feeds"]}:
                     n += count(window, f[0], "new", f[1]) if f[1] in PAGE_TAGS else count(window, f[0], "ccnew", "s")
                 visitors_n = seen(n)
-                page_orders = [o for o in tagged if o.get("landing_path") == k[1] and o.get("redirect_tag") in p["tags"]]
+                page_orders = [o for o in counted if o.get("landing_path") == k[1] and (o.get("redirect_tag") in p["tags"] or not o.get("redirect_tag"))]
                 for tag in p["tags"]:
                     feeds = {x["path"] for x in p["feeds"] if x["tag"] == tag}
                     tn = sum(count(window, f, "new", tag) if tag in PAGE_TAGS else count(window, f, "ccnew", "s") for f in feeds)
@@ -342,7 +350,7 @@ def build_test(src, routes: list[dict] | None, visitors: list[dict] | None, toda
                                      "stats": _stats([o for o in page_orders if o.get("redirect_tag") == tag], seen(tn))})
             page_stats.append({"checkout": k[0], "page": p["page"], "url": p["url"], "tags": p["tags"], "feeds": p["feeds"], "stats": _stats(page_orders, visitors_n)})
 
-        arm_cc, arm_shop = _stats(champ, seen(cc_v)), _stats(tagged, seen(shop_v))
+        arm_cc, arm_shop = _stats(champ, seen(cc_v)), _stats(counted, seen(shop_v))
         arms = [{"label": "Checkout Champ", "checkout": "CheckoutChamp", "sub": False, "stats": arm_cc},
                 {"label": "Shopify (all pages)", "checkout": "Shopify", "sub": False, "stats": arm_shop}]
 
