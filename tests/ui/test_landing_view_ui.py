@@ -74,3 +74,20 @@ def test_no_sideways_scroll_at_375(page):
     page.set_viewport_size({"width": 375, "height": 812})
     goto(page)
     assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1")
+
+
+def test_stat_sig_compares_the_two_checkouts_for_the_range(page):
+    goto(page)
+    card = page.locator("[data-testid=landing-statsig-card]")
+    assert card.locator("tbody tr").count() == 4 and "Two-proportion z test" in card.inner_text()
+    row = card.locator("tr[data-k=all] td").all_inner_texts()
+    assert row[0] == "4,400" and row[1] == "66" and row[2] == "1.50%" and row[6] == "+0.00 pts" and row[8] == "1.000" and row[9] == "Not significant"
+
+
+def test_the_date_picker_allows_today(page):
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    goto(page)
+    page.wait_for_function("() => document.getElementById('range-to').max >= new Date().toISOString().slice(0, 10).replace(/.$/, '0')")
+    today = dt.datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    assert page.locator("#range-to").get_attribute("max") == today

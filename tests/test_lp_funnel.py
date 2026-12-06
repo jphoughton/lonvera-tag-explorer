@@ -116,3 +116,17 @@ def test_a_page_the_redirect_sends_to_keeps_its_checkout_even_when_visitors_reac
     got = E.own_sides(None, day, {"beef-liver": ["/pages/liver-a"]}, seen, {"/pages/liver-a": "shopify"})
     assert got["beef-liver"] == {"shopify": ["/pages/liver-a"]}
     assert E.own_sides(None, D(2026, 11, 3), {"beef-liver": ["/pages/liver-a"]}, lv.Checkouts([{"day": D(2026, 11, 3), "path": "/pages/liver-a", "champ": 5, "shopify": 11}]), {"/pages/liver-a": "shopify"})["beef-liver"] == {}
+
+
+def test_today_counts_in_the_total_only_when_asked():
+    import datetime as dt
+    from app import lp_funnel_view as V
+    d, today = dt.date(2026, 12, 5), dt.date(2026, 12, 6)
+    row = lambda day, n: {"day": day, "product": "all", "spend": 10, "sessions": 100, "atc": 5, "checkouts": 4, "purchases": n, "aov": 50, "loaded_at": None}
+    rows = [row(d, 3), row(today, 2)]
+    store = [{"day": d, "sessions_all": 120, "sessions_landing": 100, "new_customers": 3, "nc_revenue": 150.0, "spend": 10},
+             {"day": today, "sessions_all": 120, "sessions_landing": 100, "new_customers": 2, "nc_revenue": 100.0, "spend": 10}]
+    out = V.payload(rows, d, d, today, [], store)
+    assert out["total_includes_today"] is False and out["store"]["values"]["new_customers"][-1] == 3
+    out = V.payload(rows, d, d, today, [], store, today_in_total=True)
+    assert out["total_includes_today"] is True and out["store"]["values"]["new_customers"][-1] == 5 and out["tables"][0]["values"]["purchases"][-1] == 5

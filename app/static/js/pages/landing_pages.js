@@ -25,7 +25,7 @@ function metricTable(d, metrics, values, testid, groups) {
   return wrap;
 }
 
-// today: 'include' (completed days, today beside them), 'hide' (completed days only), 'only' (today alone). Today is never in the total.
+// today: 'include' (completed days, today beside them), 'hide' (completed days only), 'only' (today alone). Today is in the total only when the range ends today.
 function pickColumns(d, mode) {
   const keep = d.columns.map((c, i) => i).filter((i) => (mode === 'hide' ? !d.columns[i].partial : mode === 'only' ? d.columns[i].partial : true));
   const cut = (values) => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, keep.map((i) => v[i])]));
@@ -61,12 +61,12 @@ function pullButton() {
   return [h('span', { class: 'segs' }, button), note];
 }
 
-function todayControl(p, mode, loaded, group, asOf) {
+function todayControl(p, mode, loaded, group, asOf, inTotal) {
   const link = (key, label) => h('a', { class: 'seg', href: href('/landing-pages', { ...p, today: key === 'include' ? null : key }), 'data-today': key, 'aria-pressed': String(mode === key) }, label);
   return h('div', { class: 'ldg-controls', 'data-testid': 'landing-today' },
     groupControl(p, group),
     h('span', { class: 'segs', role: 'group', 'aria-label': 'Today' }, link('include', 'With today'), link('only', 'Today only'), link('hide', 'Completed days')),
-    h('span', { class: 'ldg-note' }, loaded ? `Today is so far${asOf ? `, as of ${clock(asOf)} PT` : ''}, updated hourly, not in the total.` : 'No figures for today in this range yet.'),
+    h('span', { class: 'ldg-note' }, loaded ? `Today is so far${asOf ? `, as of ${clock(asOf)} PT` : ''}, updated hourly${inTotal ? ', and in the total because the range ends today' : ', not in the total'}.` : 'No figures for today in this range yet.'),
     pullButton());
 }
 
@@ -78,15 +78,59 @@ function section(name, d, cards, min = 300) {
   return h('div', { class: 'ldg-block' }, h('h2', { class: 'ldg-head' }, name), h('div', { class: 'ldg-grid', style: `--ldg-col: ${Math.max(min, 175 + d.columns.length * (d.group === 'day' ? 64 : 94))}px` }, cards));
 }
 
+
+// Shopify against Checkout Champ on session to new customer, for the window total shown: two-proportion z test, recomputed in the browser for any range.
+function normCdf(z) {
+  const x = Math.abs(z) / Math.SQRT2, k = 1 / (1 + 0.3275911 * x);
+  const erf = 1 - (((((1.061405429 * k - 1.453152027) * k) + 1.421413741) * k - 0.284496736) * k + 0.254829592) * k * Math.exp(-x * x);
+  return z >= 0 ? 0.5 * (1 + erf) : 0.5 * (1 - erf);
+}
+function compare(n1, c1, n2, c2) {            // 1 = Shopify, 2 = Checkout Champ; difference = Checkout Champ minus Shopify
+  if (!n1 || !n2) return null;
+  const p1 = c1 / n1, p2 = c2 / n2, pool = (c1 + c2) / (n1 + n2), se0 = Math.sqrt(pool * (1 - pool) * (1 / n1 + 1 / n2));
+  const se = Math.sqrt((p1 * (1 - p1)) / n1 + (p2 * (1 - p2)) / n2), diff = p2 - p1;
+  const z = se0 ? diff / se0 : 0, p = se0 ? 2 * (1 - normCdf(Math.abs(z))) : 1;
+  return { p1, p2, diff, lo: diff - 1.96 * se, hi: diff + 1.96 * se, pValue: p, z };
+}
+const pct = (x) => `${(x * 100).toFixed(2)}%`;
+const signed = (x) => `${x >= 0 ? '+' : '\u2212'}${(Math.abs(x) * 100).toFixed(2)} pts`;
+function verdict(r) {
+  if (!r) return 'No sessions';
+  if (r.pValue < 0.05) return `Significant: ${r.diff > 0 ? 'Checkout Champ' : 'Shopify'} higher`;
+  return r.pValue < 0.2 ? 'Not significant (leaning ' + (r.diff > 0 ? 'Checkout Champ' : 'Shopify') + ')' : 'Not significant';
+}
+function statCard(d) {
+  const i = d.columns.findIndex((c) => c.key === 'total');
+  if (i < 0 || !d.funnels) return null;
+  const side = (key) => d.funnels.checkouts.find((c) => c.checkout === key);
+  const rows = ['all', 'beef-liver', 'vita-bull', 'boneflex'].map((slug) => {
+    const get = (key) => { const r = side(key).rows.find((x) => x.product === slug); return [r.values.sessions[i] || 0, r.values.purchases[i] || 0]; };
+    const [n1, c1] = get('shopify'), [n2, c2] = get('champ');
+    const name = side('shopify').rows.find((x) => x.product === slug).name;
+    return { slug, name, n1, c1, n2, c2, r: compare(n1, c1, n2, c2) };
+  });
+  const cell = (v, cls) => h('td', { class: `num ${cls || ''}` }, v);
+  const table = h('table', { class: 'ldg-table', 'data-testid': 'landing-statsig' },
+    h('thead', null, h('tr', null, ['Product', 'Shopify sessions', 'Shopify new customers', 'Shopify rate', 'Champ sessions', 'Champ new customers', 'Champ rate', 'Champ minus Shopify', '95% range', 'p-value', 'Result']
+      .map((x, k) => h('th', { class: k ? 'num' : 'labelcol', scope: 'col' }, x)))),
+    h('tbody', null, rows.map((x) => h('tr', { 'data-k': x.slug },
+      h('th', { class: 'labelcol', scope: 'row' }, x.name), cell(fmt.int(x.n1)), cell(fmt.int(x.c1)), cell(x.n1 ? pct(x.r.p1) : DASH), cell(fmt.int(x.n2)), cell(fmt.int(x.c2)), cell(x.n2 ? pct(x.r.p2) : DASH),
+      cell(x.r ? signed(x.r.diff) : DASH), cell(x.r ? `${signed(x.r.lo)} to ${signed(x.r.hi)}` : DASH), cell(x.r ? x.r.pValue.toFixed(3) : DASH),
+      h('td', { class: 'num', 'data-result': x.slug }, verdict(x.r))))));
+  return h('section', { class: 'ldg-card', 'data-testid': 'landing-statsig-card' }, h('h3', { class: 'ldg-title' }, 'Shopify vs Checkout Champ: session to new customer'), h('div', { class: 'ldg-scroll' }, table),
+    h('div', { class: 'ldg-caption' }, 'Two-proportion z test (two-sided, 95%) on the window total above (today counts only when the range ends today); it updates with the range. Sessions are those that landed on each checkout\u2019s own landing pages and new customers come from those sessions, so this compares pages as well as checkouts: only the 50/50 split links randomize the checkout. A small window or few customers will not reach significance.'));
+}
+
 function funnels(all, p) {
   if (!all.columns.length) return h('section', { class: 'ldg-card', 'data-testid': 'landing-empty' }, 'No days are loaded for this range yet.');
   const loaded = all.columns.some((c) => c.partial);
   const mode = p.today === 'hide' || p.today === 'only' ? p.today : 'include';
   const d = pickColumns(all, mode);
   const short = d.days_held < d.days_in_range && mode !== 'only' ? ` Total covers the ${d.days_held} of ${d.days_in_range} days loaded.` : '';
-  if (!d.columns.length) return [todayControl(p, mode, loaded, all.group, all.today_as_of), h('section', { class: 'ldg-card', 'data-testid': 'landing-empty' }, 'No figures for today yet.')];
-  return [todayControl(p, mode, loaded, all.group, all.today_as_of),
+  if (!d.columns.length) return [todayControl(p, mode, loaded, all.group, all.today_as_of, all.total_includes_today), h('section', { class: 'ldg-card', 'data-testid': 'landing-empty' }, 'No figures for today yet.')];
+  return [todayControl(p, mode, loaded, all.group, all.today_as_of, all.total_includes_today),
     section('Total, all traffic, same day', d, card('Store total', d, d.store.metrics, d.store.values, 'landing-store', STORE_START, d.store.caption), 420),
+    section('Is one checkout converting better?', d, statCard(d), 900),
     d.funnels.checkouts.map((c) => section(c.name, d, c.rows.map((r) => card(r.name, d, d.funnels.metrics, r.values, `landing-checkout-${c.checkout}-${r.product}`, FUNNEL_START)))),
     h('div', { class: 'ldg-caption', 'data-testid': 'landing-funnels-caption' }, d.funnels.caption),
     h('div', { class: 'ldg-caption', 'data-testid': 'landing-caption' }, short.trim())];
@@ -127,6 +171,8 @@ export async function landingPagesPage(ctx) {
   if (!ctx.alive()) return;
   const d = summary.data;
   if (d) setRangeInfo(p, d.window || null, null, { unclassified: false });
+  const pacific = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+  setTimeout(() => { for (const id of ['range-from', 'range-to']) { const el = document.getElementById(id); if (el) el.max = pacific; } }, 0);
   ctx.mount(h('div', { class: 'page', 'data-level': 'landing-pages' },
     pageHeader({ title: 'Landing pages', badge: 'New customers only' }),
     h('div', { class: 'crumbrow' }, breadcrumbs([{ label: 'Overview', href: href('/', globalParams(p)) }, { label: 'Landing pages' }])),
