@@ -31,6 +31,12 @@ export const getStageNote = () => stageNote;
 let controlsOn = false;
 export const isAuthDisabled = () => authDisabled;
 // Log out + user name only exist when the deployment has logins (status.auth !== 'disabled')
+// The Landing pages view shows today so far, so its date pickers run to today (Pacific); every other page stops at the last loaded day.
+function rangeMax(status) {
+  if (location.pathname === '/landing-pages') return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+  return status.data_through || '';
+}
+
 function applyAuthUi() {
   const lo = topbar && topbar.querySelector('#logout');
   if (lo) lo.hidden = !controlsOn || authDisabled;
@@ -305,7 +311,7 @@ export function syncControls(p, { keepRangeInfo = false } = {}) {
     noteEl.className = 'range-note';
   }
   if (status) {
-    for (const el of [fromEl, toEl, cfromEl, ctoEl]) { el.min = status.daily_start || ''; el.max = status.data_through || ''; }
+    for (const el of [fromEl, toEl, cfromEl, ctoEl]) { el.min = status.daily_start || ''; el.max = rangeMax(status); }
   }
 }
 
@@ -477,7 +483,7 @@ async function fetchStatus(signal) {
       lr && lr.finished_at ? h('span', { class: 'muted' }, ` · refreshed ${fmt.dateTime(lr.finished_at)}`) : null,
     );
     renderStaleBanner(status);
-    for (const el of [fromEl, toEl, cfromEl, ctoEl]) { el.min = status.daily_start || ''; el.max = status.data_through || ''; }
+    for (const el of [fromEl, toEl, cfromEl, ctoEl]) { el.min = status.daily_start || ''; el.max = rangeMax(status); }
     const src = document.getElementById('source');
     if (src) {
       src.textContent = 'Source: Meta Marketing API' + (lr && lr.finished_at ? ', refreshed ' + fmt.dateTime(lr.finished_at) : '') + (status.data_through ? ' · data through ' + fmt.day(status.data_through) : '');
