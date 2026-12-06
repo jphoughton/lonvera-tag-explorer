@@ -23,7 +23,7 @@ CHECKOUT_ROWS = (("all", "All products"), ("beef-liver", "Beef Liver"), ("vita-b
 CHECKOUT_NAMES = (("shopify", "Shopify"), ("champ", "Checkout Champ"))
 CHECKOUT_CAPTION = ("Each checkout's funnel: sessions that landed on its own landing pages, their checkout starts, and ALL new customers whose order came through it (order source), "
                     "so Shopify plus Checkout Champ equals the store's new customers. Product rows count the sessions that landed on that product's pages and the new customers from those sessions; "
-                    "Other is the rest. Spend is the product\u2019s spend of the day shared between the checkouts by their share of its sessions; revenue is the order value of that product\u2019s new-customer orders, and a day whose orders are not all loaded yet is left out of revenue, ROAS and revenue per session. Upstack, Pacific days, from Nov 1.")
+                    "Other is the rest. Spend is the product\u2019s spend of the day shared between the checkouts by their share of its sessions; revenue is the order value of that product\u2019s new-customer orders, from the orders table, which holds roughly 90% of Checkout Champ\u2019s orders, so product revenue and ROAS are a floor; a day with under 85% of its orders loaded is left out of revenue, ROAS and revenue per session. Upstack, Pacific days, from Nov 1.")
 SIDES = (("shopify", "Shopify"), ("champ", "Checkout Champ"), ("none", "No checkout identified"))
 STORE_METRICS = (("spend", "Spend", "money"),
                  ("sessions_landing", "Sessions, landing pages", "int"), ("sessions_other", "Sessions, other", "int"), ("sessions_all", "Sessions, all", "int"),
@@ -90,7 +90,7 @@ def checkout_column(rows: list[dict]) -> dict:
 
 PRODUCT_OF = {"BeefLiver": "beef-liver", "VitaBull": "vita-bull", "Boneflex": "boneflex"}
 SIDE_OF = {"Shopify": "shopify", "CheckoutChamp": "champ"}
-COMPLETE = 0.97          # the orders table lags the Upstack count by up to a day or two: a day with fewer of its orders than this share is left out of product revenue
+COMPLETE = 0.85          # the orders table holds 85-100% of a checkout\u2019s new customers (Checkout Champ about 90%, and yesterday lags): a day with a smaller share is left out of product revenue
 
 
 def checkout_rows(conn, lo: dt.date, hi: dt.date) -> list[dict]:
