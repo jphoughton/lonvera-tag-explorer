@@ -172,7 +172,7 @@ export async function landingPagesPage(ctx) {
   const d = summary.data;
   if (d) setRangeInfo(p, d.window || null, null, { unclassified: false });
   const pacific = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
-  setTimeout(() => { for (const id of ['range-from', 'range-to']) { const el = document.getElementById(id); if (el) el.max = pacific; } }, 0);
+  for (const id of ['range-from', 'range-to']) { const el = document.getElementById(id); if (el) el.max = pacific; }   // arriving from another page, the controls are already built
   ctx.mount(h('div', { class: 'page', 'data-level': 'landing-pages' },
     pageHeader({ title: 'Landing pages', badge: 'New customers only' }),
     h('div', { class: 'crumbrow' }, breadcrumbs([{ label: 'Overview', href: href('/', globalParams(p)) }, { label: 'Landing pages' }])),

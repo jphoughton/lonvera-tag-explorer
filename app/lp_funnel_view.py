@@ -171,4 +171,9 @@ def build(conn, w: q.WindowSpec, meta: q.DataMeta, today: dt.date | None = None,
     latest = hi >= meta.data_through
     top = max(hi, today) if latest else hi
     rows, split, store = rows_between(conn, lo, top)
-    return {**payload(rows, lo, hi, today if latest else hi, split, store, group if group in GROUPS else "day", checkout_rows(conn, lo, top), today_in_total and latest), "window": w.info(meta)}
+    out = payload(rows, lo, hi, today if latest else hi, split, store, group if group in GROUPS else "day", checkout_rows(conn, lo, top), today_in_total and latest)
+    info = w.info(meta)
+    if out["total_includes_today"]:             # the range was asked to end today: say so instead of "clamped to yesterday"
+        day = lambda d: f"{d:%b} {d.day}"
+        info = {**info, "clamped": False, "note": None, "to": today.isoformat(), "days": (today - lo).days + 1, "label": f"{day(lo)} – {day(today)} · {(today - lo).days + 1} days, today so far"}
+    return {**out, "window": info}
