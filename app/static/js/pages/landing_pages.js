@@ -92,6 +92,11 @@ function compare(n1, c1, n2, c2) {            // 1 = Shopify, 2 = Checkout Champ
   const z = se0 ? diff / se0 : 0, p = se0 ? 2 * (1 - normCdf(Math.abs(z))) : 1;
   return { p1, p2, diff, lo: diff - 1.96 * se, hi: diff + 1.96 * se, pValue: p, z };
 }
+function meanConf(m1, sd1, n1, m2, sd2, n2) {   // chance the second mean is truly higher (Welch, normal approximation at these sizes)
+  if (m1 == null || m2 == null || sd1 == null || sd2 == null || !n1 || !n2) return null;
+  const se = Math.sqrt((sd1 * sd1) / n1 + (sd2 * sd2) / n2);
+  return se ? normCdf((m2 - m1) / se) : null;
+}
 const pct = (x) => `${(x * 100).toFixed(2)}%`;
 const signed = (x) => `${x >= 0 ? '+' : '\u2212'}${(Math.abs(x) * 100).toFixed(2)} pts`;
 function verdict(r) {
@@ -130,11 +135,12 @@ function statCard(d, slug, setSlug) {
   const i = d.columns.findIndex((c) => c.key === 'total');
   if (i < 0 || !d.funnels) return null;
   const side = (key) => d.funnels.checkouts.find((c) => c.checkout === key);
-  const pick = (key, product) => { const v = side(key).rows.find((x) => x.product === product).values; return { n: v.sessions[i] || 0, c: v.purchases[i] || 0, rev: v.nc_revenue[i], aov: v.aov[i], rpv: v.rpv[i] }; };
+  const pick = (key, product) => { const v = side(key).rows.find((x) => x.product === product).values; return { n: v.sessions[i] || 0, c: v.purchases[i] || 0, rev: v.nc_revenue[i], aov: v.aov[i], rpv: v.rpv[i], aovSd: v.aov_sd?.[i], aovN: v.aov_n?.[i], rpvSd: v.rpv_sd?.[i], rpvN: v.rpv_n?.[i] }; };
   const products = side('shopify').rows.map((r) => [r.product, r.name]).filter(([p]) => p !== 'other');
   const row = (key) => { const x = pick(key, slug); return { ...x, cvr: x.n ? x.c / x.n : null }; };
   const s = row('shopify'), c = row('champ');
   const r = compare(s.n, s.c, c.n, c.c), conf = r ? normCdf(r.z) : null;
+  const confAov = meanConf(s.aov, s.aovSd, s.aovN, c.aov, c.aovSd, c.aovN), confRpv = meanConf(s.rpv, s.rpvSd, s.rpvN, c.rpv, c.rpvSd, c.rpvN);
   const tab = (p, name) => h('button', { type: 'button', class: 'ab-tab', 'aria-pressed': String(p === slug), 'data-tab': p, onclick: () => setSlug(p) }, name);
   const line = (who, x) => h('tr', { 'data-k': who.key },
     h('td', { class: 'ab-var' }, h('i', { style: `background:${who.color}` }), who.name), h('td', { class: 'num' }, fmt.int(x.n)), h('td', { class: 'num' }, fmt.int(x.c)),
@@ -147,8 +153,8 @@ function statCard(d, slug, setSlug) {
     h('div', { class: 'ab-tabs' }, products.map(([p, name]) => tab(p, name))),
     h('div', { class: 'ab-cards' },
       metricCard('Conversion Rate', s.cvr, c.cvr, pct, conf, 'Confidence = chance Checkout Champ truly converts better (one-sided z test).'),
-      metricCard('Revenue Per Visitor', s.rpv, c.rpv, fmt.money2, null, 'Revenue \u00f7 sessions. Confidence needs order-level values, which are not loaded.'),
-      metricCard('Average Order Value', s.aov, c.aov, fmt.money2, null, slug === 'all' ? null : 'The checkout’s average order value, all products.')),
+      metricCard('Revenue Per Visitor', s.rpv, c.rpv, fmt.money2, confRpv, 'Revenue \u00f7 sessions. Confidence from the spread of order values (Welch test on the orders table; floor on Checkout Champ, which holds about 90% of its orders).'),
+      metricCard('Average Order Value', s.aov, c.aov, fmt.money2, confAov, 'Confidence from the spread of order values (Welch test).')),
     h('section', { class: 'ldg-card ab-break' }, h('h3', { class: 'ldg-title' }, 'Breakdown'),
       h('div', { class: 'ldg-scroll' }, h('table', { class: 'ldg-table ab-table', 'data-testid': 'landing-statsig' },
         h('thead', null, h('tr', null, ['Variation', 'Visitors', 'New customers', 'Revenue', 'CVR', 'AOV', 'RPV'].map((x, k) => h('th', { class: k ? 'num' : 'labelcol', scope: 'col' }, x)))),

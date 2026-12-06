@@ -72,7 +72,7 @@ def checkout_column(rows: list[dict]) -> dict:
     """One checkout row of one day or of several (summed first). Revenue is the real order value (`rev`, from `rev_orders` orders); a day without it is left out of
     revenue, average order value, revenue per visitor and ROAS together with its sessions and spend."""
     if not rows:
-        return {k: None for k, _l, _f in CHECKOUT_METRICS}
+        return {k: None for k, _l, _f in CHECKOUT_METRICS + STAT_KEYS}
     s = {k: sum(int(r[k]) for r in rows) for k in ("sessions", "starts", "purchases")}
     spent = [float(r["spend"]) for r in rows if r.get("spend") is not None]
     spend = sum(spent) if spent else None
@@ -81,11 +81,23 @@ def checkout_column(rows: list[dict]) -> dict:
     orders = sum(int(r["rev_orders"]) for r in got) if got else 0
     sess = sum(int(r["sessions"]) for r in got)
     gspend = sum(float(r["spend"]) for r in got if r.get("spend") is not None) if got else None
+    sq = [r for r in got if r.get("sq") is not None and r.get("sq_n")]
+    sq_n, sq_sum, sq_sq = sum(int(r["sq_n"]) for r in sq), sum(float(r["sq_sum"]) for r in sq), sum(float(r["sq"]) for r in sq)
+    aov_sd = rpv_sd = None
+    if sq_n > 1 and orders and sess:
+        mean = sq_sum / sq_n
+        aov_sd = max(0.0, sq_sq / sq_n - mean * mean) ** 0.5
+        take = sum(int(r["purchases"]) for r in got) / sq_n                      # scale the orders table up to the purchases counted
+        rpv_sd = max(0.0, take * sq_sq / sess - (revenue / sess) ** 2) ** 0.5
     return {"spend": None if spend is None else round(spend, 2), "sessions": s["sessions"], "cost_per_session": _div(spend or None, s["sessions"], 2),
             "starts": s["starts"], "session_to_start": _div(s["starts"], s["sessions"], 4), "cost_per_start": _div(spend or None, s["starts"], 2), "purchases": s["purchases"],
             "session_to_purchase": _div(s["purchases"], s["sessions"], 4), "cpa": _div(spend or None, s["purchases"], 2),
             "nc_revenue": None if revenue is None else round(revenue, 2), "aov": _div(revenue or None, orders, 2), "rpv": _div(revenue, sess, 2),
-            "roas": _div(revenue, gspend, 2) if gspend else None}
+            "roas": _div(revenue, gspend, 2) if gspend else None,
+            "aov_sd": None if aov_sd is None else round(aov_sd, 2), "aov_n": orders or None, "rpv_sd": None if rpv_sd is None else round(rpv_sd, 4), "rpv_n": sess or None}
+
+
+STAT_KEYS = (("aov_sd", "", ""), ("aov_n", "", ""), ("rpv_sd", "", ""), ("rpv_n", "", ""))   # spread of order value and of revenue per session, for the confidence on AOV and RPV
 
 
 PRODUCT_OF = {"BeefLiver": "beef-liver", "VitaBull": "vita-bull", "Boneflex": "boneflex"}
@@ -97,21 +109,24 @@ def checkout_rows(conn, lo: dt.date, hi: dt.date) -> list[dict]:
     rows = [dict(r) for r in conn.execute("SELECT c.day, c.checkout, c.product, c.sessions, c.starts, c.purchases, c.nc_revenue, s.spend FROM lp_checkout_daily c "
                                           "LEFT JOIN lp_funnel_checkout_daily s ON s.day = c.day AND s.checkout = c.checkout AND s.product = c.product WHERE c.day BETWEEN %s AND %s", (lo, hi)).fetchall()]
     orders = {}
-    for r in conn.execute("SELECT order_date, checkout, product, count(*) AS n, sum(total_price) AS rev FROM landing_new_orders WHERE order_date BETWEEN %s AND %s GROUP BY 1, 2, 3", (lo, hi)).fetchall():
+    for r in conn.execute("SELECT order_date, checkout, product, count(*) AS n, sum(total_price) AS rev, sum(total_price * total_price) AS sq FROM landing_new_orders WHERE order_date BETWEEN %s AND %s GROUP BY 1, 2, 3", (lo, hi)).fetchall():
         side = SIDE_OF.get(r["checkout"])
         if side:
-            orders[(r["order_date"], side, PRODUCT_OF.get(r["product"], "other"))] = (int(r["n"]), float(r["rev"] or 0))
+            orders[(r["order_date"], side, PRODUCT_OF.get(r["product"], "other"))] = (int(r["n"]), float(r["rev"] or 0), float(r["sq"] or 0))
     whole = {(r["day"], r["checkout"]): r for r in rows if r["product"] == "all"}
     for r in rows:
         day, side = r["day"], r["checkout"]
         if r["product"] == "all":
             r["rev"], r["rev_orders"] = (None if r["nc_revenue"] is None else float(r["nc_revenue"])), r["purchases"]
+            mine = [o for (d, sd, _p), o in orders.items() if d == day and sd == side]
+            r["sq_n"], r["sq_sum"], r["sq"] = (sum(o[0] for o in mine), sum(o[1] for o in mine), sum(o[2] for o in mine)) if mine else (0, 0.0, None)
             continue
-        total = sum(n for (d, sd, _p), (n, _v) in orders.items() if d == day and sd == side)
+        total = sum(o[0] for (d, sd, _p), o in orders.items() if d == day and sd == side)
         full = whole.get((day, side))
         done = bool(full) and full["purchases"] > 0 and total >= COMPLETE * full["purchases"]
-        n, v = orders.get((day, side, r["product"]), (0, 0.0))
+        n, v, q = orders.get((day, side, r["product"]), (0, 0.0, 0.0))
         r["rev"], r["rev_orders"] = (v, n) if done and r["product"] != "other" else (None, 0)
+        r["sq_n"], r["sq_sum"], r["sq"] = (n, v, q) if done and r["product"] != "other" else (0, 0.0, None)
     return rows
 
 
