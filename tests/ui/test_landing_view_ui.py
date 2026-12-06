@@ -9,40 +9,40 @@ FULL = "?from=2026-10-12&to=2026-11-02"
 
 def goto(page, qs=FULL):
     page.goto("/landing-pages" + qs)
-    page.wait_for_selector("[data-testid=landing-funnel-all]")
+    page.wait_for_selector("[data-testid=landing-checkout-shopify-all]")
     page.wait_for_function("() => !document.querySelector('#view').hasAttribute('aria-busy')")
 
 
 def total(page, product, k):
-    return page.locator(f"[data-testid=landing-funnel-{product}] tr[data-k={k}] td[data-col=total]").inner_text()
+    return page.locator(f"[data-testid=landing-checkout-{product}] tr[data-k={k}] td[data-col=total]").inner_text()
 
 
-def test_one_table_for_all_and_one_per_product(page):
+def test_one_funnel_per_checkout_with_products_inside(page):
     goto(page)
-    for product in ("all", "beef-liver", "vita-bull", "boneflex"):
-        assert page.locator(f"[data-testid=landing-funnel-{product}] thead th").count() == 24
-    assert total(page, "all", "spend") == "$22,000" and total(page, "all", "cpa") == "$200.00" and total(page, "boneflex", "roas") == "0.40"
-    assert total(page, "beef-liver-champ", "spend") == "$11,000" and page.locator("[data-testid=landing-store] tbody tr").count() == 12
-    names = page.locator("[data-testid=landing-funnel-all] tbody th").all_inner_texts()
-    assert names[0] == "Spend" and names[-2:] == ["CPA", "ROAS"] and len(names) == 15
-    assert "Checkout Champ" in page.locator("[data-testid=landing-caption]").inner_text()
+    for side in ("shopify", "champ"):
+        for product in ("all", "beef-liver", "vita-bull", "boneflex", "other"):
+            assert page.locator(f"[data-testid=landing-checkout-{side}-{product}] thead th").count() == 24
+        assert total(page, f"{side}-all", "purchases") == "66" and total(page, f"{side}-all", "nc_revenue") == "$5,280" and total(page, f"{side}-all", "aov") == "$80.00"
+        assert total(page, f"{side}-beef-liver", "session_to_start") == "10.00%" and total(page, f"{side}-other", "purchases") == "22"
+    assert page.locator("[data-testid=landing-store] tbody tr").count() == 12
+    names = page.locator("[data-testid=landing-checkout-shopify-all] tbody th").all_inner_texts()
+    assert names[0] == "Sessions on its landing pages" and names[-2:] == ["New-customer revenue", "Average order value"] and len(names) == 6
+    assert "equals the store" in page.locator("[data-testid=landing-funnels-caption]").inner_text()
     assert page.locator("[data-testid=nav-landing-pages]").get_attribute("aria-current") == "page"
     traffic = page.locator("[data-testid=landing-split]")
     assert traffic.locator("[data-testid=landing-product]").count() >= 2 and traffic.locator(".ldg-entry").first.inner_text() == "All products" and traffic.locator("a").count() == 0
     assert "50%" in traffic.inner_text() and "Checkout Champ" in traffic.inner_text() and "Unidentified" not in traffic.inner_text()
 
 
-def test_today_can_be_added_alone_or_hidden_and_funnels_sit_side_by_side(page):
+def test_today_can_be_added_alone_or_hidden(page):
     page.set_viewport_size({"width": 1900, "height": 900})
-    heads = lambda: page.locator("[data-testid=landing-funnel-all] thead th").all_inner_texts()
+    heads = lambda: page.locator("[data-testid=landing-checkout-shopify-all] thead th").all_inner_texts()
     goto(page, "?window=7d")
     assert heads()[-2:] == ["Today", "Total"] and len(heads()) == 10
     goto(page, "?window=7d&today=only")
     assert heads() == ["Metric", "Today"]
-    tops = [page.locator(f"[data-testid=landing-funnel-all{s}]").bounding_box()["y"] for s in ("", "-shopify", "-champ")]
-    assert tops[0] == tops[1] == tops[2]
     page.locator("[data-today=hide]").click()
-    page.wait_for_function("() => document.querySelector('[data-testid=landing-funnel-all] thead')?.innerText.includes('Total')")
+    page.wait_for_function("() => document.querySelector('[data-testid=landing-checkout-shopify-all] thead')?.innerText.includes('Total')")
     assert "Today" not in heads() and len(heads()) == 9
 
 
@@ -59,12 +59,12 @@ def test_split_summary_and_pull_button(page):
 def test_columns_by_week_or_month(page):
     goto(page)
     page.locator("[data-group=week]").click()
-    heads = page.locator("[data-testid=landing-funnel-all] thead th")
-    page.wait_for_function("() => document.querySelector('[data-testid=landing-funnel-all] thead')?.innerText.includes('Wk Oct 19')")
+    heads = page.locator("[data-testid=landing-checkout-shopify-all] thead th")
+    page.wait_for_function("() => document.querySelector('[data-testid=landing-checkout-shopify-all] thead')?.innerText.includes('Wk Oct 19')")
     assert heads.all_inner_texts() == ["Metric", "Wk Oct 12", "Wk Oct 19", "Wk Oct 26", "Wk Nov 2 (1d)", "Total"]
-    assert total(page, "all", "spend") == "$22,000"
+    assert total(page, "shopify-all", "purchases") == "66"
     page.locator("[data-group=month]").click()
-    page.wait_for_function("() => document.querySelector('[data-testid=landing-funnel-all] thead')?.innerText.includes('Oct 2026')")
+    page.wait_for_function("() => document.querySelector('[data-testid=landing-checkout-shopify-all] thead')?.innerText.includes('Oct 2026')")
     assert heads.all_inner_texts() == ["Metric", "Oct 2026 (20d)", "Nov 2026 (2d)", "Total"]
 
 

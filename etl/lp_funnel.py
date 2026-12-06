@@ -38,6 +38,7 @@ PRODUCTS = ("beef-liver", "vita-bull", "boneflex")
 NAMES = (("vita-belle", r"vital?[ _-]*belle"), ("vita-bull", r"vital?[ _-]*bull"), ("boneflex", r"bone[ _-]*flex"), ("beef-liver", r"liver"))
 COLUMNS = ["day", "product", "spend", "sessions", "atc", "checkouts", "purchases", "aov"]
 SPLIT_COLUMNS = ["day", "product", "checkout", "spend", "sessions", "atc", "checkouts", "purchases", "aov"]
+CHECKOUT_COLUMNS = ["day", "checkout", "product", "sessions", "starts", "purchases", "nc_revenue"]
 STORE_COLUMNS = ["day", "sessions_all", "sessions_landing", "new_customers", "nc_revenue", "spend", "aov"]
 SPEND_PRODUCTS = (*PRODUCTS, "vita-belle")          # every product that can be named by spend: their splits add to channel.spend
 SIDES = ("shopify", "champ")
@@ -232,6 +233,46 @@ def split_day(funnels: lf.Funnels, day: dt.date, spend: dict, own: dict, aov, by
     return rows
 
 
+def order_totals(client, day: dt.date) -> dict[str, tuple[int, float]]:
+    """{shopify | champ: (new customers, new-customer revenue) of orders through that checkout, all traffic}."""
+    out = {}
+    for side, op in SOURCE_OF.items():
+        body = {"pixelId": client.pixel, "granularity": "day", "timezone": upstack_api.TIMEZONE, "dateRange": {"start": day.isoformat(), "end": day.isoformat()},
+                "measures": [{"measure": "orders.new_customers"}, {"measure": "orders.new_customer_total_revenue"}],
+                "filters": {"and": [{"field": "orders.source_name", "op": op, "value": "web"}]}}
+        res = client.post("/api/query", body, f"{day} orders {side}").get("results") or []
+        rows = ((res[0].get("data") or {}).get("primary") or []) if res else []
+        r = rows[0] if rows else {}
+        out[side] = (int(upstack_api.num(r.get("orders.new_customers"))), round(upstack_api.num(r.get("orders.new_customer_total_revenue")), 2))
+    return out
+
+
+def checkout_day(funnels: lf.Funnels, day: dt.date, own: dict) -> list[tuple]:
+    """One funnel per checkout: sessions on its own landing pages, their starts of that checkout, and every new customer through it; products inside, 'other' = the rest."""
+    totals = order_totals(funnels.client, day)
+    rows = []
+    for side in SIDES:
+        step = lambda product: lf.SHOP_START if side == "shopify" else lf.champ_checkout_step(product)
+        def funnel(paths, product):
+            view = lf._view(paths)
+            sessions = funnels.counts(day, day, view, view, link="session")[0]
+            started = funnels.counts(day, day, view, step(product), link="session")[1]
+            bought = funnels.counts(day, day, view, {"eventName": "purchase"}, [lf.NEW])[1]
+            return sessions, started, bought
+        union = sorted(p for sides in own.values() for p in sides.get(side, []))
+        sessions, started, _ = funnel(union, None) if union else (0, 0, 0)
+        bought_total, revenue = totals[side]
+        rows.append((day, side, TOTAL, sessions, started, bought_total, revenue))
+        attributed = 0
+        for product in PRODUCTS:
+            mine = own[product].get(side, [])
+            s, st, b = funnel(mine, product) if mine else (0, 0, 0)
+            attributed += b
+            rows.append((day, side, product, s, st, b, None))
+        rows.append((day, side, "other", 0, 0, max(0, bought_total - attributed), None))
+    return rows
+
+
 def checkouts_for(conn, day: dt.date) -> lv.Checkouts:
     rows = conn.execute("SELECT day, path, champ, shopify FROM page_checkout_daily WHERE day BETWEEN %s AND %s", (day - dt.timedelta(days=lv.FILL_DAYS), day + dt.timedelta(days=lv.FILL_DAYS))).fetchall()
     return lv.Checkouts([dict(zip(("day", "path", "champ", "shopify"), r)) for r in rows])
@@ -258,6 +299,7 @@ def pull_day(conn, funnels: lf.Funnels, rules, names, day: dt.date, routes: dict
     log_left_out(conn, day, paths[TOTAL], set(union), rules)
     return {"lp_funnel_daily": rows,
             "lp_funnel_checkout_daily": split_day(funnels, day, spend, own, aov, checkout_aov(funnels.client, day)),
+            "lp_checkout_daily": checkout_day(funnels, day, own),
             "lp_store_daily": [(day, store["sessions_all"], landing, store["new_customers"], store["nc_revenue"], round(store["spend"], 2), aov)]}
 
 
@@ -270,7 +312,7 @@ def log_left_out(conn, day: dt.date, paths: list[str], kept: set, rules) -> None
 
 
 def write(conn, day: dt.date, tables: dict[str, list[tuple]]) -> None:
-    columns = {"lp_funnel_daily": COLUMNS, "lp_funnel_checkout_daily": SPLIT_COLUMNS, "lp_store_daily": STORE_COLUMNS}
+    columns = {"lp_funnel_daily": COLUMNS, "lp_funnel_checkout_daily": SPLIT_COLUMNS, "lp_store_daily": STORE_COLUMNS, "lp_checkout_daily": CHECKOUT_COLUMNS}
     with conn.transaction():
         for table, rows in tables.items():
             conn.execute(f"DELETE FROM {table} WHERE day = %s", (day,))

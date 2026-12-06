@@ -9,6 +9,7 @@ import { pageHeader } from '../ui/pagehead.js';
 const DASH = '–';
 const FORMAT = { money: fmt.money, money2: fmt.money2, int: fmt.int, rate: fmt.rate, roas: fmt.roas };
 const GROUP_START = new Set(['atc', 'checkouts', 'purchases', 'cpa']);          // a heavier rule above each funnel step
+const FUNNEL_START = new Set(['starts', 'purchases']);
 const STORE_START = new Set(['sessions_landing', 'new_customers', 'nc_per_session']);
 const failed = (e) => h('div', { class: 'ldg-error' }, `This section could not be loaded: ${e && e.message ? e.message : 'unknown error'}.`);
 
@@ -29,7 +30,8 @@ function pickColumns(d, mode) {
   const keep = d.columns.map((c, i) => i).filter((i) => (mode === 'hide' ? !d.columns[i].partial : mode === 'only' ? d.columns[i].partial : true));
   const cut = (values) => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, keep.map((i) => v[i])]));
   return { ...d, columns: keep.map((i) => d.columns[i]), store: { ...d.store, values: cut(d.store.values) },
-    tables: d.tables.map((t) => ({ ...t, values: cut(t.values), checkouts: t.checkouts.map((c) => ({ ...c, values: cut(c.values) })) })) };
+    tables: d.tables.map((t) => ({ ...t, values: cut(t.values), checkouts: t.checkouts.map((c) => ({ ...c, values: cut(c.values) })) })),
+    funnels: { ...d.funnels, checkouts: d.funnels.checkouts.map((c) => ({ ...c, rows: c.rows.map((r) => ({ ...r, values: cut(r.values) })) })) } };
 }
 
 function groupControl(p, group) {
@@ -84,10 +86,10 @@ function funnels(all, p) {
   const short = d.days_held < d.days_in_range && mode !== 'only' ? ` Total covers the ${d.days_held} of ${d.days_in_range} days loaded.` : '';
   if (!d.columns.length) return [todayControl(p, mode, loaded, all.group, all.today_as_of), h('section', { class: 'ldg-card', 'data-testid': 'landing-empty' }, 'No figures for today yet.')];
   return [todayControl(p, mode, loaded, all.group, all.today_as_of),
-    section('All traffic, same day', d, card('Store', d, d.store.metrics, d.store.values, 'landing-store', STORE_START, d.store.caption), 420),
-    d.tables.map((t) => section(t.name, d, [t.checkouts.map((c) => card(c.name, d, d.metrics, c.values, `landing-funnel-${t.product}-${c.checkout}`, GROUP_START)),
-      card('Both checkouts', d, d.metrics, t.values, `landing-funnel-${t.product}`, GROUP_START)])),
-    h('div', { class: 'ldg-caption', 'data-testid': 'landing-caption' }, `${d.caption} ${d.split_caption}${short}`)];
+    section('Total, all traffic, same day', d, card('Store total', d, d.store.metrics, d.store.values, 'landing-store', STORE_START, d.store.caption), 420),
+    d.funnels.checkouts.map((c) => section(c.name, d, c.rows.map((r) => card(r.name, d, d.funnels.metrics, r.values, `landing-checkout-${c.checkout}-${r.product}`, FUNNEL_START)))),
+    h('div', { class: 'ldg-caption', 'data-testid': 'landing-funnels-caption' }, d.funnels.caption),
+    h('div', { class: 'ldg-caption', 'data-testid': 'landing-caption' }, short.trim())];
 }
 
 // share of counted sessions by checkout: all products first (a session counts once per checkout), then each product
