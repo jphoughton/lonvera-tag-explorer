@@ -99,26 +99,75 @@ function verdict(r) {
   if (r.pValue < 0.05) return `Significant: ${r.diff > 0 ? 'Checkout Champ' : 'Shopify'} higher`;
   return r.pValue < 0.2 ? 'Not significant (leaning ' + (r.diff > 0 ? 'Checkout Champ' : 'Shopify') + ')' : 'Not significant';
 }
-function statCard(d) {
+const SHOP = { key: 'shopify', name: 'Shopify (control)', color: '#2b86c5' };
+const CHAMP = { key: 'champ', name: 'Checkout Champ', color: '#16a34a' };
+const lift = (a, b) => (a ? b / a - 1 : null);                          // b against the control a
+const liftText = (x) => (x == null || !Number.isFinite(x) ? DASH : `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(0)}%`);
+
+function dots(conf) {
+  const on = conf == null ? 0 : Math.round(conf * 10);
+  return h('span', { class: 'ab-dots', 'aria-hidden': 'true' }, Array.from({ length: 10 }, (_, k) => h('i', { class: k < on ? 'on' : null })));
+}
+
+function bars(a, b, format) {
+  const top = Math.max(a || 0, b || 0) || 1;
+  const bar = (v, who) => h('div', { class: 'ab-barcol' }, h('div', { class: 'ab-barwrap' }, h('div', { class: 'ab-bar', style: `height:${Math.max(6, ((v || 0) / top) * 100)}%;background:${who.color}` }, h('span', null, v == null ? DASH : format(v)))),
+    h('div', { class: 'ab-barname' }, who.name.replace(' (control)', '')));
+  return h('div', { class: 'ab-bars' }, bar(a, SHOP), bar(b, CHAMP));
+}
+
+function metricCard(title, a, b, format, conf, note) {
+  const l = lift(a, b);
+  return h('section', { class: 'ldg-card ab-card' },
+    h('div', { class: 'ab-head' }, h('h3', { class: 'ldg-title' }, title),
+      h('div', { class: 'ab-conf' }, h('div', { class: 'ab-conf-label' }, 'Confidence level'), conf == null ? h('div', { class: 'ab-conf-na' }, DASH) : [dots(conf), h('div', { class: 'ab-conf-pct' }, `${(conf * 100).toFixed(0)}%`)])),
+    h('div', { class: `ab-lift ${l == null ? '' : l >= 0 ? 'up' : 'down'}` }, l == null ? DASH : `${l >= 0 ? '↗' : '↘'} ${Math.abs(l * 100).toFixed(0)}%`),
+    h('div', { class: 'ab-vs' }, h('i', { style: `background:${CHAMP.color}` }), 'Checkout Champ vs. Shopify (control)'),
+    bars(a, b, format), note ? h('div', { class: 'ldg-caption' }, note) : null);
+}
+
+function statCard(d, slug, setSlug) {
   const i = d.columns.findIndex((c) => c.key === 'total');
   if (i < 0 || !d.funnels) return null;
   const side = (key) => d.funnels.checkouts.find((c) => c.checkout === key);
-  const rows = ['all', 'beef-liver', 'vita-bull', 'boneflex'].map((slug) => {
-    const get = (key) => { const r = side(key).rows.find((x) => x.product === slug); return [r.values.sessions[i] || 0, r.values.purchases[i] || 0]; };
-    const [n1, c1] = get('shopify'), [n2, c2] = get('champ');
-    const name = side('shopify').rows.find((x) => x.product === slug).name;
-    return { slug, name, n1, c1, n2, c2, r: compare(n1, c1, n2, c2) };
-  });
-  const cell = (v, cls) => h('td', { class: `num ${cls || ''}` }, v);
-  const table = h('table', { class: 'ldg-table', 'data-testid': 'landing-statsig' },
-    h('thead', null, h('tr', null, ['Product', 'Shopify sessions', 'Shopify new customers', 'Shopify rate', 'Champ sessions', 'Champ new customers', 'Champ rate', 'Champ minus Shopify', '95% range', 'p-value', 'Result']
-      .map((x, k) => h('th', { class: k ? 'num' : 'labelcol', scope: 'col' }, x)))),
-    h('tbody', null, rows.map((x) => h('tr', { 'data-k': x.slug },
-      h('th', { class: 'labelcol', scope: 'row' }, x.name), cell(fmt.int(x.n1)), cell(fmt.int(x.c1)), cell(x.n1 ? pct(x.r.p1) : DASH), cell(fmt.int(x.n2)), cell(fmt.int(x.c2)), cell(x.n2 ? pct(x.r.p2) : DASH),
-      cell(x.r ? signed(x.r.diff) : DASH), cell(x.r ? `${signed(x.r.lo)} to ${signed(x.r.hi)}` : DASH), cell(x.r ? x.r.pValue.toFixed(3) : DASH),
-      h('td', { class: 'num', 'data-result': x.slug }, verdict(x.r))))));
-  return h('section', { class: 'ldg-card', 'data-testid': 'landing-statsig-card' }, h('h3', { class: 'ldg-title' }, 'Shopify vs Checkout Champ: session to new customer'), h('div', { class: 'ldg-scroll' }, table),
-    h('div', { class: 'ldg-caption' }, 'Two-proportion z test (two-sided, 95%) on the window total above (today counts only when the range ends today); it updates with the range. Sessions are those that landed on each checkout\u2019s own landing pages and new customers come from those sessions, so this compares pages as well as checkouts: only the 50/50 split links randomize the checkout. A small window or few customers will not reach significance.'));
+  const pick = (key, product) => { const v = side(key).rows.find((x) => x.product === product).values; return { n: v.sessions[i] || 0, c: v.purchases[i] || 0, rev: v.nc_revenue[i], aov: v.aov[i] }; };
+  const products = side('shopify').rows.map((r) => [r.product, r.name]).filter(([p]) => p !== 'other');
+  const whole = { shopify: pick('shopify', 'all'), champ: pick('champ', 'all') };
+  const row = (key) => {                       // revenue of a product row is its customers at the checkout's own average order value
+    const x = pick(key, slug), aov = whole[key].aov;
+    const rev = slug === 'all' ? x.rev : aov == null ? null : x.c * aov;
+    return { ...x, aov, rev, rpv: rev == null || !x.n ? null : rev / x.n, cvr: x.n ? x.c / x.n : null };
+  };
+  const s = row('shopify'), c = row('champ');
+  const r = compare(s.n, s.c, c.n, c.c), conf = r ? normCdf(r.z) : null;
+  const tab = (p, name) => h('button', { type: 'button', class: 'ab-tab', 'aria-pressed': String(p === slug), 'data-tab': p, onclick: () => setSlug(p) }, name);
+  const line = (who, x) => h('tr', { 'data-k': who.key },
+    h('td', { class: 'ab-var' }, h('i', { style: `background:${who.color}` }), who.name), h('td', { class: 'num' }, fmt.int(x.n)), h('td', { class: 'num' }, fmt.int(x.c)),
+    h('td', { class: 'num' }, x.rev == null ? DASH : fmt.money(x.rev)),
+    h('td', { class: 'num' }, x.cvr == null ? DASH : pct(x.cvr), who === CHAMP && r ? h('span', { class: `ab-pill ${r.diff >= 0 ? 'up' : 'down'}` }, liftText(lift(s.cvr, c.cvr))) : null),
+    h('td', { class: 'num' }, x.aov == null ? DASH : fmt.money2(x.aov)),
+    h('td', { class: 'num' }, x.rpv == null ? DASH : fmt.money2(x.rpv), who === CHAMP && s.rpv && c.rpv ? h('span', { class: `ab-pill ${c.rpv >= s.rpv ? 'up' : 'down'}` }, liftText(lift(s.rpv, c.rpv))) : null));
+  const detail = r ? `${verdict(r)} · p-value ${r.pValue.toFixed(3)} · 95% range for the difference ${signed(r.lo)} to ${signed(r.hi)}` : 'No sessions in this range.';
+  return h('div', { class: 'ab-wrap', 'data-testid': 'landing-statsig-card' },
+    h('div', { class: 'ab-tabs' }, products.map(([p, name]) => tab(p, name))),
+    h('div', { class: 'ab-cards' },
+      metricCard('Conversion Rate', s.cvr, c.cvr, pct, conf, 'Confidence = chance Checkout Champ truly converts better (one-sided z test).'),
+      metricCard('Revenue Per Visitor', s.rpv, c.rpv, fmt.money2, null, 'Confidence needs order-level values, which are not loaded.'),
+      metricCard('Average Order Value', s.aov, c.aov, fmt.money2, null, slug === 'all' ? null : 'The checkout’s average order value, all products.')),
+    h('section', { class: 'ldg-card ab-break' }, h('h3', { class: 'ldg-title' }, 'Breakdown'),
+      h('div', { class: 'ldg-scroll' }, h('table', { class: 'ldg-table ab-table', 'data-testid': 'landing-statsig' },
+        h('thead', null, h('tr', null, ['Variation', 'Visitors', 'New customers', 'Revenue', 'CVR', 'AOV', 'RPV'].map((x, k) => h('th', { class: k ? 'num' : 'labelcol', scope: 'col' }, x)))),
+        h('tbody', null, line(SHOP, s), line(CHAMP, c)))),
+      h('div', { class: 'ab-detail', 'data-testid': 'landing-statsig-detail' }, detail),
+      h('div', { class: 'ldg-caption' }, 'Visitors are sessions that landed on each checkout’s own landing pages; new customers come from those sessions, so this compares pages as well as checkouts: only the 50/50 split links randomize the checkout. Two-proportion z test on the window total (today counts only when the range ends today); it updates with the range. A small window or few customers will not reach significance.')));
+}
+
+let statSlug = 'all';
+function statSection(d) {
+  const host = h('div', null);
+  const draw = () => { host.replaceChildren(statCard(d, statSlug, (p) => { statSlug = p; draw(); })); };
+  draw();
+  return host;
 }
 
 function funnels(all, p) {
@@ -130,7 +179,7 @@ function funnels(all, p) {
   if (!d.columns.length) return [todayControl(p, mode, loaded, all.group, all.today_as_of, all.total_includes_today), h('section', { class: 'ldg-card', 'data-testid': 'landing-empty' }, 'No figures for today yet.')];
   return [todayControl(p, mode, loaded, all.group, all.today_as_of, all.total_includes_today),
     section('Total, all traffic, same day', d, card('Store total', d, d.store.metrics, d.store.values, 'landing-store', STORE_START, d.store.caption), 420),
-    section('Is one checkout converting better?', d, statCard(d), 900),
+    section('Is one checkout converting better?', d, statSection(d), 900),
     d.funnels.checkouts.map((c) => section(c.name, d, c.rows.map((r) => card(r.name, d, d.funnels.metrics, r.values, `landing-checkout-${c.checkout}-${r.product}`, FUNNEL_START)))),
     h('div', { class: 'ldg-caption', 'data-testid': 'landing-funnels-caption' }, d.funnels.caption),
     h('div', { class: 'ldg-caption', 'data-testid': 'landing-caption' }, short.trim())];

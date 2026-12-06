@@ -79,9 +79,12 @@ def test_no_sideways_scroll_at_375(page):
 def test_stat_sig_compares_the_two_checkouts_for_the_range(page):
     goto(page)
     card = page.locator("[data-testid=landing-statsig-card]")
-    assert card.locator("tbody tr").count() == 4 and "Two-proportion z test" in card.inner_text()
-    row = card.locator("tr[data-k=all] td").all_inner_texts()
-    assert row[0] == "4,400" and row[1] == "66" and row[2] == "1.50%" and row[6] == "+0.00 pts" and row[8] == "1.000" and row[9] == "Not significant"
+    assert card.locator(".ab-card").count() == 3 and "Conversion Rate" in card.inner_text() and "Two-proportion z test" in card.inner_text()
+    shop, champ = [r.locator("td").all_inner_texts() for r in (card.locator("tr[data-k=shopify]"), card.locator("tr[data-k=champ]"))]
+    assert shop[1] == "4,400" and shop[2] == "66" and shop[4] == "1.50%" and champ[4].startswith("1.50%")
+    assert "Not significant" in card.locator("[data-testid=landing-statsig-detail]").inner_text() and "p-value 1.000" in card.inner_text()
+    card.locator("[data-tab=boneflex]").click()
+    assert card.locator("[data-tab=boneflex]").get_attribute("aria-pressed") == "true" and card.locator("tr[data-k=shopify] td").nth(1).inner_text() == "4,400"
 
 
 def test_the_date_picker_allows_today(page):
