@@ -18,12 +18,12 @@ METRICS = (("spend", "Spend", "money"), ("sessions", "Sessions", "int"), ("cost_
 CHECKOUT_METRICS = (("spend", "Spend", "money"), ("sessions", "Sessions on its landing pages", "int"), ("cost_per_session", "Cost per session", "money2"),
                     ("starts", "Checkout starts", "int"), ("session_to_start", "Session to checkout", "rate"), ("cost_per_start", "Cost per checkout start", "money2"),
                     ("purchases", "New customers", "int"), ("session_to_purchase", "Session to new customer", "rate"), ("cpa", "CPA", "money2"),
-                    ("nc_revenue", "New-customer revenue", "money"), ("aov", "Average order value", "money2"), ("roas", "ROAS", "roas"))
+                    ("nc_revenue", "New-customer revenue", "money"), ("aov", "Average order value", "money2"), ("rpv", "Revenue per session", "money2"), ("roas", "ROAS", "roas"))
 CHECKOUT_ROWS = (("all", "All products"), ("beef-liver", "Beef Liver"), ("vita-bull", "Vital Bull"), ("boneflex", "Boneflex"), ("other", "Other, not tied to a product"))
 CHECKOUT_NAMES = (("shopify", "Shopify"), ("champ", "Checkout Champ"))
 CHECKOUT_CAPTION = ("Each checkout's funnel: sessions that landed on its own landing pages, their checkout starts, and ALL new customers whose order came through it (order source), "
                     "so Shopify plus Checkout Champ equals the store's new customers. Product rows count the sessions that landed on that product's pages and the new customers from those sessions; "
-                    "Other is the rest. Spend is the product\u2019s spend of the day shared between the checkouts by their share of its sessions; a product row\u2019s ROAS uses its checkout\u2019s average order value. Upstack, Pacific days, from Nov 1.")
+                    "Other is the rest. Spend is the product\u2019s spend of the day shared between the checkouts by their share of its sessions; revenue is the order value of that product\u2019s new-customer orders, and a day whose orders are not all loaded yet is left out of revenue, ROAS and revenue per session. Upstack, Pacific days, from Nov 1.")
 SIDES = (("shopify", "Shopify"), ("champ", "Checkout Champ"), ("none", "No checkout identified"))
 STORE_METRICS = (("spend", "Spend", "money"),
                  ("sessions_landing", "Sessions, landing pages", "int"), ("sessions_other", "Sessions, other", "int"), ("sessions_all", "Sessions, all", "int"),
@@ -69,26 +69,50 @@ def store_column(rows: list[dict]) -> dict:
 
 
 def checkout_column(rows: list[dict]) -> dict:
-    """One checkout row of one day or of several (summed first). Revenue of a product row is estimated at its checkout's order value of each day (`est`)."""
+    """One checkout row of one day or of several (summed first). Revenue is the real order value (`rev`, from `rev_orders` orders); a day without it is left out of
+    revenue, average order value, revenue per visitor and ROAS together with its sessions and spend."""
     if not rows:
         return {k: None for k, _l, _f in CHECKOUT_METRICS}
     s = {k: sum(int(r[k]) for r in rows) for k in ("sessions", "starts", "purchases")}
     spent = [float(r["spend"]) for r in rows if r.get("spend") is not None]
     spend = sum(spent) if spent else None
-    revs = [r["nc_revenue"] for r in rows if r["nc_revenue"] is not None]
-    revenue = sum(float(x) for x in revs) if revs else None
-    ests = [r["est"] for r in rows if r.get("est") is not None]
-    est = sum(ests) if ests else None
+    got = [r for r in rows if r.get("rev") is not None]
+    revenue = sum(float(r["rev"]) for r in got) if got else None
+    orders = sum(int(r["rev_orders"]) for r in got) if got else 0
+    sess = sum(int(r["sessions"]) for r in got)
+    gspend = sum(float(r["spend"]) for r in got if r.get("spend") is not None) if got else None
     return {"spend": None if spend is None else round(spend, 2), "sessions": s["sessions"], "cost_per_session": _div(spend or None, s["sessions"], 2),
             "starts": s["starts"], "session_to_start": _div(s["starts"], s["sessions"], 4), "cost_per_start": _div(spend or None, s["starts"], 2), "purchases": s["purchases"],
             "session_to_purchase": _div(s["purchases"], s["sessions"], 4), "cpa": _div(spend or None, s["purchases"], 2),
-            "nc_revenue": None if revenue is None else round(revenue, 2), "aov": _div(revenue or None, s["purchases"], 2) if revs else None,
-            "roas": _div(est, spend, 2) if spend else None}
+            "nc_revenue": None if revenue is None else round(revenue, 2), "aov": _div(revenue or None, orders, 2), "rpv": _div(revenue, sess, 2),
+            "roas": _div(revenue, gspend, 2) if gspend else None}
+
+
+PRODUCT_OF = {"BeefLiver": "beef-liver", "VitaBull": "vita-bull", "Boneflex": "boneflex"}
+SIDE_OF = {"Shopify": "shopify", "CheckoutChamp": "champ"}
+COMPLETE = 0.97          # the orders table lags the Upstack count by up to a day or two: a day with fewer of its orders than this share is left out of product revenue
 
 
 def checkout_rows(conn, lo: dt.date, hi: dt.date) -> list[dict]:
-    return [dict(r) for r in conn.execute("SELECT c.day, c.checkout, c.product, c.sessions, c.starts, c.purchases, c.nc_revenue, s.spend FROM lp_checkout_daily c "
+    rows = [dict(r) for r in conn.execute("SELECT c.day, c.checkout, c.product, c.sessions, c.starts, c.purchases, c.nc_revenue, s.spend FROM lp_checkout_daily c "
                                           "LEFT JOIN lp_funnel_checkout_daily s ON s.day = c.day AND s.checkout = c.checkout AND s.product = c.product WHERE c.day BETWEEN %s AND %s", (lo, hi)).fetchall()]
+    orders = {}
+    for r in conn.execute("SELECT order_date, checkout, product, count(*) AS n, sum(total_price) AS rev FROM landing_new_orders WHERE order_date BETWEEN %s AND %s GROUP BY 1, 2, 3", (lo, hi)).fetchall():
+        side = SIDE_OF.get(r["checkout"])
+        if side:
+            orders[(r["order_date"], side, PRODUCT_OF.get(r["product"], "other"))] = (int(r["n"]), float(r["rev"] or 0))
+    whole = {(r["day"], r["checkout"]): r for r in rows if r["product"] == "all"}
+    for r in rows:
+        day, side = r["day"], r["checkout"]
+        if r["product"] == "all":
+            r["rev"], r["rev_orders"] = (None if r["nc_revenue"] is None else float(r["nc_revenue"])), r["purchases"]
+            continue
+        total = sum(n for (d, sd, _p), (n, _v) in orders.items() if d == day and sd == side)
+        full = whole.get((day, side))
+        done = bool(full) and full["purchases"] > 0 and total >= COMPLETE * full["purchases"]
+        n, v = orders.get((day, side, r["product"]), (0, 0.0))
+        r["rev"], r["rev_orders"] = (v, n) if done and r["product"] != "other" else (None, 0)
+    return rows
 
 
 def rows_between(conn, lo: dt.date, hi: dt.date) -> tuple[list[dict], list[dict], list[dict]]:
@@ -143,13 +167,7 @@ def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: l
             got.append(make([row_of(d) for d in counted if row_of(d)]))
         return {k: [v[k] for v in got] for k, _l, _f in metrics}
 
-    cmap = {}
-    for r in checkout:
-        cmap[(r["day"], r["checkout"], r["product"])] = dict(r)
-    for (day, side, slug), r in cmap.items():
-        whole = cmap.get((day, side, "all"))
-        per = float(whole["nc_revenue"]) / whole["purchases"] if whole and whole["nc_revenue"] is not None and whole["purchases"] else None
-        r["est"] = float(r["nc_revenue"]) if slug == "all" and r["nc_revenue"] is not None else (r["purchases"] * per if per is not None and slug != "other" else None)
+    cmap = {(r["day"], r["checkout"], r["product"]): dict(r) for r in checkout}
     funnels = [{"checkout": side, "name": label, "rows": [{"product": slug, "name": name, "values": values(lambda d: cmap.get((d, side, slug)), checkout_column, CHECKOUT_METRICS)}
                                                          for slug, name in CHECKOUT_ROWS]} for side, label in CHECKOUT_NAMES]
     tables = [{"product": slug, "name": name, "values": values(lambda d: by.get((d, slug)), column, METRICS),
