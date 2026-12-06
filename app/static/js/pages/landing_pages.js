@@ -130,14 +130,9 @@ function statCard(d, slug, setSlug) {
   const i = d.columns.findIndex((c) => c.key === 'total');
   if (i < 0 || !d.funnels) return null;
   const side = (key) => d.funnels.checkouts.find((c) => c.checkout === key);
-  const pick = (key, product) => { const v = side(key).rows.find((x) => x.product === product).values; return { n: v.sessions[i] || 0, c: v.purchases[i] || 0, rev: v.nc_revenue[i], aov: v.aov[i] }; };
+  const pick = (key, product) => { const v = side(key).rows.find((x) => x.product === product).values; return { n: v.sessions[i] || 0, c: v.purchases[i] || 0, rev: v.nc_revenue[i], aov: v.aov[i], rpv: v.rpv[i] }; };
   const products = side('shopify').rows.map((r) => [r.product, r.name]).filter(([p]) => p !== 'other');
-  const whole = { shopify: pick('shopify', 'all'), champ: pick('champ', 'all') };
-  const row = (key) => {                       // revenue of a product row is its customers at the checkout's own average order value
-    const x = pick(key, slug), aov = whole[key].aov;
-    const rev = slug === 'all' ? x.rev : aov == null ? null : x.c * aov;
-    return { ...x, aov, rev, rpv: rev == null || !x.n ? null : rev / x.n, cvr: x.n ? x.c / x.n : null };
-  };
+  const row = (key) => { const x = pick(key, slug); return { ...x, cvr: x.n ? x.c / x.n : null }; };
   const s = row('shopify'), c = row('champ');
   const r = compare(s.n, s.c, c.n, c.c), conf = r ? normCdf(r.z) : null;
   const tab = (p, name) => h('button', { type: 'button', class: 'ab-tab', 'aria-pressed': String(p === slug), 'data-tab': p, onclick: () => setSlug(p) }, name);
@@ -152,7 +147,7 @@ function statCard(d, slug, setSlug) {
     h('div', { class: 'ab-tabs' }, products.map(([p, name]) => tab(p, name))),
     h('div', { class: 'ab-cards' },
       metricCard('Conversion Rate', s.cvr, c.cvr, pct, conf, 'Confidence = chance Checkout Champ truly converts better (one-sided z test).'),
-      metricCard('Revenue Per Visitor', s.rpv, c.rpv, fmt.money2, null, 'Confidence needs order-level values, which are not loaded.'),
+      metricCard('Revenue Per Visitor', s.rpv, c.rpv, fmt.money2, null, 'Revenue \u00f7 sessions. Confidence needs order-level values, which are not loaded.'),
       metricCard('Average Order Value', s.aov, c.aov, fmt.money2, null, slug === 'all' ? null : 'The checkout’s average order value, all products.')),
     h('section', { class: 'ldg-card ab-break' }, h('h3', { class: 'ldg-title' }, 'Breakdown'),
       h('div', { class: 'ldg-scroll' }, h('table', { class: 'ldg-table ab-table', 'data-testid': 'landing-statsig' },

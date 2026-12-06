@@ -25,10 +25,10 @@ def test_one_funnel_per_checkout_with_products_inside(page):
         assert total(page, f"{side}-all", "purchases") == "66" and total(page, f"{side}-all", "nc_revenue") == "$5,280" and total(page, f"{side}-all", "aov") == "$80.00"
         assert total(page, f"{side}-beef-liver", "session_to_start") == "10.00%" and total(page, f"{side}-other", "purchases") == "22"
     assert total(page, "shopify-boneflex", "spend") == "$11,000" and total(page, "shopify-boneflex", "cpa") == "$166.67" and total(page, "shopify-boneflex", "cost_per_start") == "$25.00" and total(page, "shopify-boneflex", "session_to_purchase") == "1.50%" and total(page, "shopify-all", "roas") == "0.16"
-    assert total(page, "champ-boneflex", "roas") == "0.48" and total(page, "shopify-other", "spend") == "–"
+    assert total(page, "champ-boneflex", "roas") == "0.12" and total(page, "champ-boneflex", "nc_revenue") == "$1,320" and total(page, "champ-boneflex", "rpv") == "$0.30" and total(page, "shopify-other", "spend") == "–"
     assert page.locator("[data-testid=landing-store] tbody tr").count() == 12
     names = page.locator("[data-testid=landing-checkout-shopify-all] tbody th").all_inner_texts()
-    assert names[0] == "Spend" and names[-3:] == ["New-customer revenue", "Average order value", "ROAS"] and len(names) == 12
+    assert names[0] == "Spend" and names[-4:] == ["New-customer revenue", "Average order value", "Revenue per session", "ROAS"] and len(names) == 13
     assert "equals the store" in page.locator("[data-testid=landing-funnels-caption]").inner_text()
     assert page.locator("[data-testid=nav-landing-pages]").get_attribute("aria-current") == "page"
     traffic = page.locator("[data-testid=landing-split]")

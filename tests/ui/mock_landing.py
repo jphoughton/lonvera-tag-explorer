@@ -115,7 +115,7 @@ def register(app, deps):
                 rows += [{**r, "day": today} for r in rows if r["day"] == hi]
                 split += [{**r, "day": today} for r in split if r["day"] == hi]
             checkout = [{"day": r["day"], "checkout": c, "product": pr, "sessions": 0 if pr == "other" else 200, "starts": 0 if pr == "other" else 20, "purchases": 3 if pr != "other" else 1,
-                         "nc_revenue": 240.0 if pr == "all" else None, "spend": None if pr == "other" else 1500.0 if pr == "all" else 500.0} for r in rows if r["product"] == "all" for c in ("shopify", "champ") for pr in ("all", "beef-liver", "vita-bull", "boneflex", "other")]
+                         "nc_revenue": 240.0 if pr == "all" else None, "rev": None if pr == "other" else 240.0 if pr == "all" else 60.0, "rev_orders": 3, "spend": None if pr == "other" else 1500.0 if pr == "all" else 500.0} for r in rows if r["product"] == "all" for c in ("shopify", "champ") for pr in ("all", "beef-liver", "vita-bull", "boneflex", "other")]
             return jsonify({**F.payload(rows, lo, hi, today, split, store, request.args.get("group") or "day", checkout), "window": w.info(meta)})
         except q.ApiError as e:
             raise Bad(e.message)
