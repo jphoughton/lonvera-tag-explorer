@@ -138,8 +138,8 @@ def test_product_revenue_comes_from_orders_and_skips_days_with_missing_orders():
     d1, d2 = dt.date(2026, 12, 4), dt.date(2026, 12, 5)
     row = lambda day, product, purchases: {"day": day, "checkout": "shopify", "product": product, "sessions": 100, "starts": 5, "purchases": purchases, "nc_revenue": 1000.0 if product == "all" else None, "spend": 50.0}
     checkout = [row(d1, "all", 10), row(d1, "beef-liver", 6), row(d2, "all", 10), row(d2, "beef-liver", 6)]
-    orders = [{"order_date": d1, "checkout": "Shopify", "product": "BeefLiver", "n": 6, "rev": 420}, {"order_date": d1, "checkout": "Shopify", "product": "VitaBull", "n": 4, "rev": 300},
-              {"order_date": d2, "checkout": "Shopify", "product": "BeefLiver", "n": 2, "rev": 140}]          # Dec 5: only 2 of 10 orders loaded
+    orders = [{"order_date": d1, "checkout": "Shopify", "product": "BeefLiver", "n": 6, "rev": 420, "sq": 29600}, {"order_date": d1, "checkout": "Shopify", "product": "VitaBull", "n": 4, "rev": 300, "sq": 23000},
+              {"order_date": d2, "checkout": "Shopify", "product": "BeefLiver", "n": 2, "rev": 140, "sq": 9800}]          # Dec 5: only 2 of 10 orders loaded
 
     class Res:
         def __init__(self, rows): self.rows = rows
@@ -155,3 +155,4 @@ def test_product_revenue_comes_from_orders_and_skips_days_with_missing_orders():
     assert got[(d2, "beef-liver")]["rev"] is None                   # incomplete day: left out, not understated
     col = V.checkout_column([got[(d1, "beef-liver")], got[(d2, "beef-liver")]])
     assert col["nc_revenue"] == 420 and col["aov"] == 70 and col["rpv"] == 4.2 and col["roas"] == 8.4
+    assert col["aov_sd"] is not None and col["aov_sd"] > 0 and col["aov_n"] == 6 and col["rpv_n"] == 100 and col["rpv_sd"] > 0
