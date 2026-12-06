@@ -183,7 +183,7 @@ def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: l
         return {k: [v[k] for v in got] for k, _l, _f in metrics}
 
     cmap = {(r["day"], r["checkout"], r["product"]): dict(r) for r in checkout}
-    funnels = [{"checkout": side, "name": label, "rows": [{"product": slug, "name": name, "values": values(lambda d: cmap.get((d, side, slug)), checkout_column, CHECKOUT_METRICS)}
+    funnels = [{"checkout": side, "name": label, "rows": [{"product": slug, "name": name, "values": values(lambda d: cmap.get((d, side, slug)), checkout_column, CHECKOUT_METRICS + STAT_KEYS)}
                                                          for slug, name in CHECKOUT_ROWS]} for side, label in CHECKOUT_NAMES]
     tables = [{"product": slug, "name": name, "values": values(lambda d: by.get((d, slug)), column, METRICS),
                "checkouts": [{"checkout": side, "name": label, "values": values(lambda d: sides.get((d, slug, side)), column, METRICS)} for side, label in SIDES
