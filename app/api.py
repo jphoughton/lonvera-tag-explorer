@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from zoneinfo import ZoneInfo
 import re
 
 from flask import Blueprint, Response, current_app, g, jsonify, request, send_file
@@ -544,7 +545,9 @@ def landing_pages_summary():
     conn = db.get_conn()
     meta = q.load_meta(conn)
     w = q.parse_window({k: request.args[k] for k in ("window", "from", "to") if k in request.args and request.args[k] is not None}, meta)
-    return jsonify(lpf.build(conn, w, meta, group=request.args.get("group")))
+    to = (request.args.get("to") or "").strip()
+    today = dt.datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    return jsonify(lpf.build(conn, w, meta, group=request.args.get("group"), today_in_total=bool(to) and to >= today))
 
 
 @bp.get("/api/landing-pages/refresh")

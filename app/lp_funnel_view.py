@@ -119,7 +119,7 @@ def periods(days: list[dt.date], group: str, held: set) -> list[tuple[dict, list
     return cols
 
 
-def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: list[dict] = (), store: list[dict] = (), group: str = "day", checkout: list[dict] = ()) -> dict:
+def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: list[dict] = (), store: list[dict] = (), group: str = "day", checkout: list[dict] = (), today_in_total: bool = False) -> dict:
     """Columns are the days of [lo, hi] from the first one held, then today so far (`today` given only when the window runs to the latest day; it is not in the total)."""
     by = {(r["day"], r["product"]): r for r in rows}
     sides = {(r["day"], r["product"], r["checkout"]): r for r in split}
@@ -139,7 +139,8 @@ def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: l
         spans_and_today = [mine for _c, mine in spans] + ([[partial]] if partial else [])
         got = [make([row_of(d) for d in mine if row_of(d)]) for mine in spans_and_today]
         if columns:
-            got.append(make([row_of(d) for d in held if row_of(d)]))
+            counted = held + ([partial] if partial and today_in_total else [])
+            got.append(make([row_of(d) for d in counted if row_of(d)]))
         return {k: [v[k] for v in got] for k, _l, _f in metrics}
 
     cmap = {}
@@ -160,14 +161,14 @@ def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: l
     loaded = [r["loaded_at"] for r in rows if r.get("loaded_at")]
     return {"view": "landing-pages", "group": group, "range": {"from": lo.isoformat(), "to": hi.isoformat()}, "columns": columns, "metrics": as_metrics(METRICS), "tables": tables,
             "store": {"metrics": as_metrics(STORE_METRICS), "values": values(totals.get, store_column, STORE_METRICS), "caption": STORE_CAPTION},
-            "split_caption": SPLIT_CAPTION, "funnels": {"metrics": as_metrics(CHECKOUT_METRICS), "checkouts": funnels, "caption": CHECKOUT_CAPTION}, "days_held": len(held), "days_in_range": (hi - lo).days + 1, "loaded_at": max(loaded).isoformat() if loaded else None,
+            "split_caption": SPLIT_CAPTION, "total_includes_today": bool(partial and today_in_total), "funnels": {"metrics": as_metrics(CHECKOUT_METRICS), "checkouts": funnels, "caption": CHECKOUT_CAPTION}, "days_held": len(held), "days_in_range": (hi - lo).days + 1, "loaded_at": max(loaded).isoformat() if loaded else None,
             "today_as_of": max(stamps).isoformat() if stamps else None, "caption": CAPTION}
 
 
-def build(conn, w: q.WindowSpec, meta: q.DataMeta, today: dt.date | None = None, group: str | None = None) -> dict:
+def build(conn, w: q.WindowSpec, meta: q.DataMeta, today: dt.date | None = None, group: str | None = None, today_in_total: bool = False) -> dict:
     lo, hi = w.span(meta)
     today = today or dt.datetime.now(PT).date()
     latest = hi >= meta.data_through
     top = max(hi, today) if latest else hi
     rows, split, store = rows_between(conn, lo, top)
-    return {**payload(rows, lo, hi, today if latest else hi, split, store, group if group in GROUPS else "day", checkout_rows(conn, lo, top)), "window": w.info(meta)}
+    return {**payload(rows, lo, hi, today if latest else hi, split, store, group if group in GROUPS else "day", checkout_rows(conn, lo, top), today_in_total and latest), "window": w.info(meta)}
