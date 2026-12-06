@@ -4428,6 +4428,15 @@ rel("public.lp_funnel_checkout_daily", group="upstack", kind="table",
           "checkouts": "Of them, Shopify checkout starts plus Checkout Champ checkout page views.", "purchases": "New customers who bought within 1 day of viewing a path of the group.",
           "aov": "New-customer order value of the day for this checkout, all products (order source web = shopify, else champ); store-wide when that checkout had none.", "loaded_at": "When the row was written."})
 
+rel("public.lp_checkout_daily", group="upstack", kind="table",
+    purpose="The /landing-pages funnel per checkout with true totals: sessions on its own landing pages, their starts of that checkout, and all new customers through it.",
+    grain="one row per (Pacific day, checkout, product)", source="etl/lp_funnel.py (Upstack only)", refresh="with lp_funnel_daily", coverage="from 2026-11-01",
+    caveats=["all purchases = every new customer whose order came through that checkout (order source web = shopify, else champ), so shopify + champ add to the store's new customers; product rows are session-linked and other = all minus the products.",
+             "Sessions and starts do not add across products."],
+    cols={"day": "Pacific day.", "checkout": "shopify or champ.", "product": "all, beef-liver, vita-bull, boneflex or other.",
+          "sessions": "Sessions that landed on the checkout's own landing pages (other: 0).", "starts": "Of those sessions, the ones that started that checkout.",
+          "purchases": "New customers (see caveats).", "nc_revenue": "New-customer revenue of the all row; NULL on product rows.", "loaded_at": "When the row was written."})
+
 rel("public.lp_store_daily", group="upstack", kind="table",
     purpose="All traffic and all new customers of one day, not linked to each other, for the same-day table of /landing-pages.",
     grain="one row per Pacific day", source="etl/lp_funnel.py (Upstack only)", refresh="with lp_funnel_daily", coverage="from the first backfill",

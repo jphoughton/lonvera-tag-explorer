@@ -34391,6 +34391,81 @@
    "examples": []
   },
   {
+   "name": "public.lp_checkout_daily",
+   "schema": "public",
+   "relation": "lp_checkout_daily",
+   "kind": "table",
+   "group": "upstack",
+   "purpose": "The /landing-pages funnel per checkout with true totals: sessions on its own landing pages, their starts of that checkout, and all new customers through it.",
+   "grain": "one row per (Pacific day, checkout, product)",
+   "primary_key": [
+    "day",
+    "checkout",
+    "product"
+   ],
+   "foreign_keys": [],
+   "source": "etl/lp_funnel.py (Upstack only)",
+   "refresh": "with lp_funnel_daily",
+   "coverage": "from 2026-11-01",
+   "caveats": [
+    "all purchases = every new customer whose order came through that checkout (order source web = shopify, else champ), so shopify + champ add to the store's new customers; product rows are session-linked and other = all minus the products.",
+    "Sessions and starts do not add across products."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "day",
+     "type": "date",
+     "nullable": false,
+     "description": "Pacific day."
+    },
+    {
+     "name": "checkout",
+     "type": "text",
+     "nullable": false,
+     "description": "shopify or champ."
+    },
+    {
+     "name": "product",
+     "type": "text",
+     "nullable": false,
+     "description": "all, beef-liver, vita-bull, boneflex or other."
+    },
+    {
+     "name": "sessions",
+     "type": "integer",
+     "nullable": false,
+     "description": "Sessions that landed on the checkout's own landing pages (other: 0)."
+    },
+    {
+     "name": "starts",
+     "type": "integer",
+     "nullable": false,
+     "description": "Of those sessions, the ones that started that checkout."
+    },
+    {
+     "name": "purchases",
+     "type": "integer",
+     "nullable": false,
+     "description": "New customers (see caveats)."
+    },
+    {
+     "name": "nc_revenue",
+     "type": "numeric(14,2)",
+     "nullable": true,
+     "description": "New-customer revenue of the all row; NULL on product rows."
+    },
+    {
+     "name": "loaded_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the row was written."
+    }
+   ],
+   "examples": []
+  },
+  {
    "name": "public.lp_store_daily",
    "schema": "public",
    "relation": "lp_store_daily",
