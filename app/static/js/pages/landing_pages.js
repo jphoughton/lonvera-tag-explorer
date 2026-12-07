@@ -17,7 +17,7 @@ function metricTable(d, metrics, values, testid, groups) {
   const title = (c) => (c.key === 'total' ? 'Total' : c.partial ? 'Today' : c.label || fmt.day(c.key));
   const cls = (c) => `num${c.key === 'total' ? ' ldg-total' : ''}${c.partial ? ' ldg-today' : ''}`;
   const table = h('table', { class: 'ldg-table', 'data-testid': testid },
-    h('thead', null, h('tr', null, h('th', { class: 'labelcol', scope: 'col' }, 'Metric'), d.columns.map((c) => h('th', { class: cls(c), scope: 'col' }, title(c))))),
+    h('thead', null, h('tr', null, h('th', { class: 'labelcol', scope: 'col' }, 'Metric'), d.columns.map((c) => h('th', { class: cls(c), scope: 'col', title: c.orders_partial ? 'Orders still loading: new customers and revenue are what is in so far and run low' : null }, title(c) + (c.orders_partial && !c.partial ? ' *' : ''))))),
     h('tbody', null, metrics.map((m) => h('tr', { 'data-k': m.key, class: groups.has(m.key) ? 'ldg-group' : null }, h('th', { class: 'labelcol', scope: 'row' }, m.label),
       values[m.key].map((v, i) => h('td', { class: cls(d.columns[i]), 'data-col': d.columns[i].key }, isNum(v) ? FORMAT[m.format](v) : DASH))))));
   const wrap = h('div', { class: 'ldg-scroll' }, table);
