@@ -74,7 +74,11 @@ def checkout_column(rows: list[dict]) -> dict:
     revenue, average order value, revenue per visitor and ROAS together with its sessions and spend."""
     if not rows:
         return {k: None for k, _l, _f in CHECKOUT_METRICS + STAT_KEYS}
-    s = {k: sum(int(r[k]) for r in rows) for k in ("sessions", "starts", "purchases")}
+    s = {k: sum(int(r[k]) for r in rows) for k in ("sessions", "starts")}
+    bought = [r for r in rows if r.get("purchases") is not None]                 # a day whose orders are not all loaded has no new-customer count: left out with its sessions and spend
+    s["purchases"] = sum(int(r["purchases"]) for r in bought)
+    b_sessions = sum(int(r["sessions"]) for r in bought)
+    b_spend = sum(float(r["spend"]) for r in bought if r.get("spend") is not None) if bought else None
     carted = [r for r in rows if r.get("atc") is not None]                       # days loaded before the column existed have no add to carts: left out of the add to cart rates with their sessions and starts
     atc, atc_sessions, atc_starts = sum(int(r["atc"]) for r in carted), sum(int(r["sessions"]) for r in carted), sum(int(r["starts"]) for r in carted)
     spent = [float(r["spend"]) for r in rows if r.get("spend") is not None]
@@ -90,12 +94,12 @@ def checkout_column(rows: list[dict]) -> dict:
     if sq_n > 1 and orders and sess:
         mean = sq_sum / sq_n
         aov_sd = max(0.0, sq_sq / sq_n - mean * mean) ** 0.5
-        take = sum(int(r["purchases"]) for r in got) / sq_n                      # scale the orders table up to the purchases counted
+        take = sum(int(r["purchases"] or 0) for r in got) / sq_n                      # scale the orders table up to the purchases counted
         rpv_sd = max(0.0, take * sq_sq / sess - (revenue / sess) ** 2) ** 0.5
     return {"spend": None if spend is None else round(spend, 2), "sessions": s["sessions"], "cost_per_session": _div(spend or None, s["sessions"], 2),
             "atc": atc if carted else None, "atc_rate": _div(atc, atc_sessions, 4) if carted else None, "atc_to_start": _div(atc_starts, atc, 4) if carted else None,
-            "starts": s["starts"], "session_to_start": _div(s["starts"], s["sessions"], 4), "cost_per_start": _div(spend or None, s["starts"], 2), "purchases": s["purchases"],
-            "session_to_purchase": _div(s["purchases"], s["sessions"], 4), "cpa": _div(spend or None, s["purchases"], 2),
+            "starts": s["starts"], "session_to_start": _div(s["starts"], s["sessions"], 4), "cost_per_start": _div(spend or None, s["starts"], 2), "purchases": s["purchases"] if bought else None,
+            "session_to_purchase": _div(s["purchases"], b_sessions, 4) if bought else None, "cpa": _div(b_spend or None, s["purchases"], 2) if bought else None,
             "nc_revenue": None if revenue is None else round(revenue, 2), "aov": _div(revenue or None, orders, 2), "rpv": _div(revenue, sess, 2),
             "roas": _div(revenue, gspend, 2) if gspend else None,
             "aov_sd": None if aov_sd is None else round(aov_sd, 2), "aov_n": orders or None, "rpv_sd": None if rpv_sd is None else round(rpv_sd, 4), "rpv_n": sess or None}
@@ -129,12 +133,12 @@ def checkout_rows(conn, lo: dt.date, hi: dt.date) -> list[dict]:
         full = whole.get((day, side))
         done = bool(full) and full["purchases"] > 0 and total >= COMPLETE * full["purchases"]
         n, v, q = orders.get((day, side, r["product"]), (0, 0.0, 0.0))
-        if done and r["product"] != "other":
+        if done:                                 # new customers = first orders of this product through this checkout, from the orders table (no visitor link)
+            r["purchases"] = n
             r["rev"], r["rev_orders"] = v, n
             r["sq_n"], r["sq_sum"], r["sq"] = n, v, q
-        else:                                    # orders not all loaded yet (yesterday, today): new customers x the day's all-products order value of this checkout
-            aov = float(full["nc_revenue"]) / full["purchases"] if full and full["purchases"] and full.get("nc_revenue") is not None else None
-            r["rev"], r["rev_orders"] = (None, 0) if aov is None or not r["purchases"] else (r["purchases"] * aov, r["purchases"])
+        else:                                    # orders not all loaded yet (yesterday, today): left blank, and left out of the rates with its sessions and spend
+            r["purchases"], r["rev"], r["rev_orders"] = None, None, 0
             r["sq_n"], r["sq_sum"], r["sq"] = 0, 0.0, None
     return rows
 
