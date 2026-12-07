@@ -133,13 +133,10 @@ def checkout_rows(conn, lo: dt.date, hi: dt.date) -> list[dict]:
         full = whole.get((day, side))
         done = bool(full) and full["purchases"] > 0 and total >= COMPLETE * full["purchases"]
         n, v, q = orders.get((day, side, r["product"]), (0, 0.0, 0.0))
-        if done:                                 # new customers = first orders of this product through this checkout, from the orders table (no visitor link)
-            r["purchases"] = n
-            r["rev"], r["rev_orders"] = v, n
-            r["sq_n"], r["sq_sum"], r["sq"] = n, v, q
-        else:                                    # orders not all loaded yet (yesterday, today): left blank, and left out of the rates with its sessions and spend
-            r["purchases"], r["rev"], r["rev_orders"] = None, None, 0
-            r["sq_n"], r["sq_sum"], r["sq"] = 0, 0.0, None
+        r["purchases"] = n                       # new customers = first orders of this product through this checkout, from the orders table (no visitor link)
+        r["rev"], r["rev_orders"] = v, n
+        r["sq_n"], r["sq_sum"], r["sq"] = n, v, q
+        r["partial"] = not done                  # orders not all loaded yet (yesterday, today): the count is what is loaded so far, and runs low
     return rows
 
 
@@ -180,9 +177,12 @@ def payload(rows: list[dict], lo: dt.date, hi: dt.date, today: dt.date, split: l
     days = [held[0] + dt.timedelta(days=i) for i in range((hi - held[0]).days + 1)] if held else []
     partial = today if today > hi and (today, "all") in by else None
     spans = periods(days, group, set(held))
+    short = {r["day"] for r in checkout if r.get("partial")}
+    for c, mine in spans:
+        c["orders_partial"] = any(d in short for d in mine)             # some of this column's orders were not all loaded yet: new customers and revenue run low
     columns = [c for c, _ in spans]
     if partial:
-        columns.append({"key": partial.isoformat(), "partial": True})
+        columns.append({"key": partial.isoformat(), "partial": True, "orders_partial": partial in short})
     if columns:
         columns.append({"key": "total", "partial": False})
     shown = days + ([partial] if partial else [])

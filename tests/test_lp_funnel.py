@@ -152,10 +152,10 @@ def test_product_revenue_comes_from_orders_and_estimates_days_with_missing_order
             return Res([dict(r) for r in checkout] if Conn.calls == 1 else orders)
     got = {(r["day"], r["product"]): r for r in V.checkout_rows(Conn(), d1, d2)}
     assert got[(d1, "beef-liver")]["rev"] == 420 and got[(d1, "beef-liver")]["rev_orders"] == 6
-    assert got[(d1, "beef-liver")]["purchases"] == 6 and got[(d2, "beef-liver")]["purchases"] is None   # new customers = the checkout's orders of the product; an incomplete day is blank
-    assert got[(d2, "beef-liver")]["rev"] is None and got[(d2, "beef-liver")]["rev_orders"] == 0
+    assert got[(d1, "beef-liver")]["purchases"] == 6 and got[(d2, "beef-liver")]["purchases"] == 2 and got[(d2, "beef-liver")]["partial"] and not got[(d1, "beef-liver")]["partial"]   # what is loaded so far, flagged
+    assert got[(d2, "beef-liver")]["rev"] == 140 and got[(d2, "beef-liver")]["rev_orders"] == 2
     col = V.checkout_column([got[(d1, "beef-liver")], got[(d2, "beef-liver")]])
-    assert col["nc_revenue"] == 420 and col["aov"] == 70 and col["rpv"] == 4.2 and col["roas"] == 8.4   # the incomplete day is out of all of them
+    assert col["nc_revenue"] == 560 and col["aov"] == 70 and col["rpv"] == 2.8 and col["roas"] == 5.6
     assert col["aov_sd"] is not None and col["aov_sd"] > 0
 
 
