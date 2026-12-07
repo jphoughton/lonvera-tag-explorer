@@ -6914,6 +6914,7 @@ GROUP BY 1 ORDER BY 1 DESC;
 | `purchases` | integer | no | New customers (see caveats). |
 | `nc_revenue` | numeric(14,2) | yes | New-customer revenue of the all row; NULL on product rows. |
 | `loaded_at` | timestamptz | no | When the row was written. |
+| `atc` | integer | yes | Of the sessions on the checkout's own landing pages, the ones that added to cart (on Checkout Champ this mostly records the checkout page loading). NULL for days loaded before migration 309. |
 
 ### public.lp_store_daily
 

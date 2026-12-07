@@ -38,7 +38,7 @@ PRODUCTS = ("beef-liver", "vita-bull", "boneflex")
 NAMES = (("vita-belle", r"vital?[ _-]*belle"), ("vita-bull", r"vital?[ _-]*bull"), ("boneflex", r"bone[ _-]*flex"), ("beef-liver", r"liver"))
 COLUMNS = ["day", "product", "spend", "sessions", "atc", "checkouts", "purchases", "aov"]
 SPLIT_COLUMNS = ["day", "product", "checkout", "spend", "sessions", "atc", "checkouts", "purchases", "aov"]
-CHECKOUT_COLUMNS = ["day", "checkout", "product", "sessions", "starts", "purchases", "nc_revenue"]
+CHECKOUT_COLUMNS = ["day", "checkout", "product", "sessions", "starts", "purchases", "nc_revenue", "atc"]
 STORE_COLUMNS = ["day", "sessions_all", "sessions_landing", "new_customers", "nc_revenue", "spend", "aov"]
 SPEND_PRODUCTS = (*PRODUCTS, "vita-belle")          # every product that can be named by spend: their splits add to channel.spend
 SIDES = ("shopify", "champ")
@@ -258,18 +258,19 @@ def checkout_day(funnels: lf.Funnels, day: dt.date, own: dict) -> list[tuple]:
             sessions = funnels.counts(day, day, view, view, link="session")[0]
             started = funnels.counts(day, day, view, step(product), link="session")[1]
             bought = funnels.counts(day, day, view, {"eventName": "purchase"}, [lf.NEW])[1]
-            return sessions, started, bought
+            carted = funnels.counts(day, day, view, {"eventName": "add_to_cart"}, link="session")[1]
+            return sessions, started, bought, carted
         union = sorted(p for sides in own.values() for p in sides.get(side, []))
-        sessions, started, _ = funnel(union, None) if union else (0, 0, 0)
+        sessions, started, _, carted = funnel(union, None) if union else (0, 0, 0, 0)
         bought_total, revenue = totals[side]
-        rows.append((day, side, TOTAL, sessions, started, bought_total, revenue))
+        rows.append((day, side, TOTAL, sessions, started, bought_total, revenue, carted))
         attributed = 0
         for product in PRODUCTS:
             mine = own[product].get(side, [])
-            s, st, b = funnel(mine, product) if mine else (0, 0, 0)
+            s, st, b, c = funnel(mine, product) if mine else (0, 0, 0, 0)
             attributed += b
-            rows.append((day, side, product, s, st, b, None))
-        rows.append((day, side, "other", 0, 0, max(0, bought_total - attributed), None))
+            rows.append((day, side, product, s, st, b, None, c))
+        rows.append((day, side, "other", 0, 0, max(0, bought_total - attributed), None, 0))
     return rows
 
 
