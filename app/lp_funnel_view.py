@@ -16,14 +16,15 @@ METRICS = (("spend", "Spend", "money"), ("sessions", "Sessions", "int"), ("cost_
            ("session_to_checkout", "Session to checkout", "rate"), ("atc_to_checkout", "Add to cart to checkout", "rate"), ("purchases", "Purchases", "int"),
            ("checkout_to_purchase", "Checkout to purchase", "rate"), ("session_to_purchase", "Session to purchase", "rate"), ("aov", "Average order value", "money2"), ("cpa", "CPA", "money2"), ("roas", "ROAS", "roas"))
 CHECKOUT_METRICS = (("spend", "Spend", "money"), ("sessions", "Sessions on its landing pages", "int"), ("cost_per_session", "Cost per session", "money2"),
-                    ("starts", "Checkout starts", "int"), ("session_to_start", "Session to checkout", "rate"), ("cost_per_start", "Cost per checkout start", "money2"),
+                    ("atc", "Add to carts", "int"), ("atc_rate", "Add to cart rate", "rate"),
+                    ("starts", "Checkout starts", "int"), ("atc_to_start", "Add to cart to checkout start", "rate"), ("session_to_start", "Session to checkout", "rate"), ("cost_per_start", "Cost per checkout start", "money2"),
                     ("purchases", "New customers", "int"), ("session_to_purchase", "Session to new customer", "rate"), ("cpa", "CPA", "money2"),
                     ("nc_revenue", "New-customer revenue", "money"), ("aov", "Average order value", "money2"), ("rpv", "Revenue per session", "money2"), ("roas", "ROAS", "roas"))
 CHECKOUT_ROWS = (("all", "All products"), ("beef-liver", "Beef Liver"), ("vita-bull", "Vital Bull"), ("boneflex", "Boneflex"), ("other", "Other, not tied to a product"))
 CHECKOUT_NAMES = (("shopify", "Shopify"), ("champ", "Checkout Champ"))
 CHECKOUT_CAPTION = ("Each checkout's funnel: sessions that landed on its own landing pages, their checkout starts, and ALL new customers whose order came through it (order source), "
                     "so Shopify plus Checkout Champ equals the store's new customers. Product rows count the sessions that landed on that product's pages and the new customers from those sessions; "
-                    "Other is the rest. Spend is the product\u2019s spend of the day shared between the checkouts by their share of its sessions; revenue is the order value of that product\u2019s new-customer orders, from the orders table, which holds roughly 90% of Checkout Champ\u2019s orders, so product revenue and ROAS are a floor; a day with under 85% of its orders loaded is left out of revenue, ROAS and revenue per session. Upstack, Pacific days, from Nov 1.")
+                    "Other is the rest. Spend is the product\u2019s spend of the day shared between the checkouts by their share of its sessions; revenue is the order value of that product\u2019s new-customer orders, from the orders table, which holds roughly 90% of Checkout Champ\u2019s orders, so product revenue and ROAS are a floor; a day with under 85% of its orders loaded (yesterday, today) uses new customers times that checkout\u2019s all-products order value of the day instead. Upstack, Pacific days, from Nov 1.")
 SIDES = (("shopify", "Shopify"), ("champ", "Checkout Champ"), ("none", "No checkout identified"))
 STORE_METRICS = (("spend", "Spend", "money"),
                  ("sessions_landing", "Sessions, landing pages", "int"), ("sessions_other", "Sessions, other", "int"), ("sessions_all", "Sessions, all", "int"),
@@ -74,6 +75,8 @@ def checkout_column(rows: list[dict]) -> dict:
     if not rows:
         return {k: None for k, _l, _f in CHECKOUT_METRICS + STAT_KEYS}
     s = {k: sum(int(r[k]) for r in rows) for k in ("sessions", "starts", "purchases")}
+    carted = [r for r in rows if r.get("atc") is not None]                       # days loaded before the column existed have no add to carts: left out of the add to cart rates with their sessions and starts
+    atc, atc_sessions, atc_starts = sum(int(r["atc"]) for r in carted), sum(int(r["sessions"]) for r in carted), sum(int(r["starts"]) for r in carted)
     spent = [float(r["spend"]) for r in rows if r.get("spend") is not None]
     spend = sum(spent) if spent else None
     got = [r for r in rows if r.get("rev") is not None]
@@ -90,6 +93,7 @@ def checkout_column(rows: list[dict]) -> dict:
         take = sum(int(r["purchases"]) for r in got) / sq_n                      # scale the orders table up to the purchases counted
         rpv_sd = max(0.0, take * sq_sq / sess - (revenue / sess) ** 2) ** 0.5
     return {"spend": None if spend is None else round(spend, 2), "sessions": s["sessions"], "cost_per_session": _div(spend or None, s["sessions"], 2),
+            "atc": atc if carted else None, "atc_rate": _div(atc, atc_sessions, 4) if carted else None, "atc_to_start": _div(atc_starts, atc, 4) if carted else None,
             "starts": s["starts"], "session_to_start": _div(s["starts"], s["sessions"], 4), "cost_per_start": _div(spend or None, s["starts"], 2), "purchases": s["purchases"],
             "session_to_purchase": _div(s["purchases"], s["sessions"], 4), "cpa": _div(spend or None, s["purchases"], 2),
             "nc_revenue": None if revenue is None else round(revenue, 2), "aov": _div(revenue or None, orders, 2), "rpv": _div(revenue, sess, 2),
@@ -106,7 +110,7 @@ COMPLETE = 0.85          # the orders table holds 85-100% of a checkout\u2019s n
 
 
 def checkout_rows(conn, lo: dt.date, hi: dt.date) -> list[dict]:
-    rows = [dict(r) for r in conn.execute("SELECT c.day, c.checkout, c.product, c.sessions, c.starts, c.purchases, c.nc_revenue, s.spend FROM lp_checkout_daily c "
+    rows = [dict(r) for r in conn.execute("SELECT c.day, c.checkout, c.product, c.sessions, c.starts, c.purchases, c.nc_revenue, c.atc, s.spend FROM lp_checkout_daily c "
                                           "LEFT JOIN lp_funnel_checkout_daily s ON s.day = c.day AND s.checkout = c.checkout AND s.product = c.product WHERE c.day BETWEEN %s AND %s", (lo, hi)).fetchall()]
     orders = {}
     for r in conn.execute("SELECT order_date, checkout, product, count(*) AS n, sum(total_price) AS rev, sum(total_price * total_price) AS sq FROM landing_new_orders WHERE order_date BETWEEN %s AND %s GROUP BY 1, 2, 3", (lo, hi)).fetchall():
@@ -125,8 +129,13 @@ def checkout_rows(conn, lo: dt.date, hi: dt.date) -> list[dict]:
         full = whole.get((day, side))
         done = bool(full) and full["purchases"] > 0 and total >= COMPLETE * full["purchases"]
         n, v, q = orders.get((day, side, r["product"]), (0, 0.0, 0.0))
-        r["rev"], r["rev_orders"] = (v, n) if done and r["product"] != "other" else (None, 0)
-        r["sq_n"], r["sq_sum"], r["sq"] = (n, v, q) if done and r["product"] != "other" else (0, 0.0, None)
+        if done and r["product"] != "other":
+            r["rev"], r["rev_orders"] = v, n
+            r["sq_n"], r["sq_sum"], r["sq"] = n, v, q
+        else:                                    # orders not all loaded yet (yesterday, today): new customers x the day's all-products order value of this checkout
+            aov = float(full["nc_revenue"]) / full["purchases"] if full and full["purchases"] and full.get("nc_revenue") is not None else None
+            r["rev"], r["rev_orders"] = (None, 0) if aov is None or not r["purchases"] else (r["purchases"] * aov, r["purchases"])
+            r["sq_n"], r["sq_sum"], r["sq"] = 0, 0.0, None
     return rows
 
 

@@ -132,7 +132,7 @@ def test_today_counts_in_the_total_only_when_asked():
     assert out["total_includes_today"] is True and out["store"]["values"]["new_customers"][-1] == 5 and out["tables"][0]["values"]["purchases"][-1] == 5
 
 
-def test_product_revenue_comes_from_orders_and_skips_days_with_missing_orders():
+def test_product_revenue_comes_from_orders_and_estimates_days_with_missing_orders():
     import datetime as dt
     from app import lp_funnel_view as V
     d1, d2 = dt.date(2026, 12, 4), dt.date(2026, 12, 5)
@@ -152,7 +152,16 @@ def test_product_revenue_comes_from_orders_and_skips_days_with_missing_orders():
             return Res([dict(r) for r in checkout] if Conn.calls == 1 else orders)
     got = {(r["day"], r["product"]): r for r in V.checkout_rows(Conn(), d1, d2)}
     assert got[(d1, "beef-liver")]["rev"] == 420 and got[(d1, "beef-liver")]["rev_orders"] == 6
-    assert got[(d2, "beef-liver")]["rev"] is None                   # incomplete day: left out, not understated
+    assert got[(d2, "beef-liver")]["rev"] == 600 and got[(d2, "beef-liver")]["rev_orders"] == 6   # incomplete day: 6 new customers x the all-products order value ($100)
     col = V.checkout_column([got[(d1, "beef-liver")], got[(d2, "beef-liver")]])
-    assert col["nc_revenue"] == 420 and col["aov"] == 70 and col["rpv"] == 4.2 and col["roas"] == 8.4
-    assert col["aov_sd"] is not None and col["aov_sd"] > 0 and col["aov_n"] == 6 and col["rpv_n"] == 100 and col["rpv_sd"] > 0
+    assert col["nc_revenue"] == 1020 and col["aov"] == 85 and col["rpv"] == 5.1 and col["roas"] == 10.2
+    assert col["aov_sd"] is not None and col["aov_sd"] > 0
+
+
+def test_checkout_column_add_to_cart_rates_skip_days_without_atc():
+    from app import lp_funnel_view as V
+    base = {"sessions": 100, "starts": 5, "purchases": 2, "spend": 50.0}
+    col = V.checkout_column([{**base, "atc": 20}, {**base, "atc": None}])
+    assert col["atc"] == 20 and col["atc_rate"] == 0.2 and col["atc_to_start"] == 0.25    # the day without atc is left out of both rates
+    col = V.checkout_column([{**base, "atc": None}])
+    assert col["atc"] is None and col["atc_rate"] is None and col["atc_to_start"] is None

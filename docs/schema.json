@@ -34461,6 +34461,12 @@
      "type": "timestamp with time zone",
      "nullable": false,
      "description": "When the row was written."
+    },
+    {
+     "name": "atc",
+     "type": "integer",
+     "nullable": true,
+     "description": "Of the sessions on the checkout's own landing pages, the ones that added to cart (on Checkout Champ this mostly records the checkout page loading). NULL for days loaded before migration 309."
     }
    ],
    "examples": []

@@ -4435,7 +4435,7 @@ rel("public.lp_checkout_daily", group="upstack", kind="table",
              "Sessions and starts do not add across products."],
     cols={"day": "Pacific day.", "checkout": "shopify or champ.", "product": "all, beef-liver, vita-bull, boneflex or other.",
           "sessions": "Sessions that landed on the checkout's own landing pages (other: 0).", "starts": "Of those sessions, the ones that started that checkout.",
-          "purchases": "New customers (see caveats).", "nc_revenue": "New-customer revenue of the all row; NULL on product rows.", "loaded_at": "When the row was written."})
+          "purchases": "New customers (see caveats).", "nc_revenue": "New-customer revenue of the all row; NULL on product rows.", "atc": "Of the sessions on the checkout's own landing pages, the ones that added to cart (on Checkout Champ this mostly records the checkout page loading). NULL for days loaded before migration 309.", "loaded_at": "When the row was written."})
 
 rel("public.lp_store_daily", group="upstack", kind="table",
     purpose="All traffic and all new customers of one day, not linked to each other, for the same-day table of /landing-pages.",
