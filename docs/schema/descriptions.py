@@ -3153,6 +3153,15 @@ for _t, _v, _dom, _span in [
         purpose=_extra + _s["purpose"], grain=_s["grain"], source=f"public.{_t} (ExpandFi merchant 1452)", refresh=_s["refresh"], coverage=_s["coverage"], caveats=list(_s["caveats"]), cols={}, examples=_ex)
 
 
+# ---------------------------------------------------------------------------------------------------------------------------- ExpandFi type cache (migration 310)
+rel("public.expandfi_type_cache", group="orders", kind="table",
+    purpose="Plumbing: the Postgres column types of each ExpandFi statement shape, probed once so the ExpandFi feeds do not spend one of ExpandFi's 60 queries per hour on a type probe every run. Not analysis data.",
+    grain="one row per statement shape (sha256 of the statement text and its output column names)", source="etl.feeds.expandfi_feeds (DbTypeCache)",
+    refresh="written on a probe miss; a row whose types fail to read the data is deleted and probed again", coverage="n/a",
+    caveats=["A changed statement or column list is a new shape (a new row); old rows are left behind and are harmless."],
+    cols={'shape': 'sha256 hex of the statement template and its column names (primary key).', 'oids': 'Postgres type OID of each output column, in order.', 'created_at': 'When the shape was probed.'},
+    examples=[])
+
 # ---------------------------------------------------------------------------------------------------------------------------- new customers by country (migration 273 table, 274 view)
 rel("public.nc_by_country_daily", group="orders", kind="table",
     purpose="New customers and their revenue by Pacific day and ship-to country: each customer's first Shopify order ever, every channel. The only country split of new-customer revenue (Upstack has none); pair it with analytics.meta_breakdown_daily (breakdown = country) for Meta spend by country.",
