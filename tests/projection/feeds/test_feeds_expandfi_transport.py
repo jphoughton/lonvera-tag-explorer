@@ -216,7 +216,7 @@ def test_rate_limit_busy_and_too_many_running_are_retried_with_backoff(style):
     fx = FakeExpandfi(answer=lambda q: (["i"], [["1"]]), oids=[23], refusals=["rate_limited", "too_many_running", "busy"], refusal_style=style)
     w, _, _ = mcp_warehouse(fx, sleeps=sleeps)
     assert w.query("SELECT 1") == [(1,)]
-    assert sleeps[:3] == [15, 20, 60]                                                   # per-code backoff, attempt-indexed
+    assert sleeps[:3] == [300, 10, 60]                                                  # per-code backoff: the hourly quota waits 5 minutes, the others seconds
 
 
 def test_refusals_that_never_clear_give_up_after_a_bounded_number_of_tries():
@@ -278,3 +278,83 @@ def test_a_truncated_result_is_never_returned_as_is():
     fx = FakeExpandfi(answer=paging_answer(50, 10), oids=[23], row_cap=10, inline_rows=10 ** 9)
     w, _, _ = mcp_warehouse(fx)
     assert len(w.query("SELECT i FROM big")) == 50
+
+
+# ---------------------------------------------------------------------------------------------------------------- ExpandFi's 60 queries per hour
+
+def test_the_hourly_quota_is_waited_out_in_five_minute_steps_for_about_an_hour():
+    sleeps: list = []
+    fx = FakeExpandfi(answer=lambda q: (["i"], [["1"]]), oids=[23], refusals=["rate_limited"] * 12)
+    w, t, _ = mcp_warehouse(fx, sleeps=sleeps)
+    assert w.query("SELECT 1") == [(1,)]
+    assert [x for x in sleeps if x >= 300] == [300] * 12 and t.submitted == 2                                    # 60 minutes waited, then the statement and its type probe went through
+
+
+def test_a_quota_that_never_clears_gives_up_after_65_minutes():
+    sleeps: list = []
+    fx = FakeExpandfi(refusals=["rate_limited"] * 50)
+    w, _, _ = mcp_warehouse(fx, sleeps=sleeps)
+    with pytest.raises(FeedError, match="gave up after 14 tries .*rate_limited"):
+        w.query("SELECT 1")
+    assert sum(x for x in sleeps if x >= 300) == 13 * 300
+
+
+class MemCache:
+    def __init__(self):
+        self.d, self.gets, self.puts, self.drops = {}, 0, 0, 0
+
+    def get(self, shape):
+        self.gets += 1
+        return self.d.get(shape)
+
+    def put(self, shape, oids):
+        self.puts += 1
+        self.d[shape] = list(oids)
+
+    def drop(self, shape):
+        self.drops += 1
+        self.d.pop(shape, None)
+
+
+def test_probed_types_are_kept_so_the_next_run_spends_no_query_on_them():
+    cache = MemCache()
+    answer = lambda q: (["i", "t"], [["1", "a"]])
+    fx1 = FakeExpandfi(answer=answer, oids=[23, 25])
+    w1, t1, _ = mcp_warehouse(fx1)
+    w1._cache = cache
+    assert w1.query("SELECT 1 AS i, 'a' AS t") == [(1, "a")] and t1.submitted == 2 and w1.probes == 1 and cache.puts == 1
+    fx2 = FakeExpandfi(answer=answer, oids=[23, 25])                                    # a later run: new process, same cache
+    w2, t2, _ = mcp_warehouse(fx2)
+    w2._cache = cache
+    assert w2.query("SELECT 1 AS i, 'a' AS t") == [(1, "a")] and t2.submitted == 1 and w2.probes == 0
+    assert not any("pg_typeof" in q for q in fx2.sent_sql)
+
+
+def test_a_changed_statement_or_column_list_is_a_new_shape_and_is_probed():
+    cache = MemCache()
+    fx = FakeExpandfi(answer=lambda q: (["i"], [["1"]]), oids=[23])
+    w, _, _ = mcp_warehouse(fx)
+    w._cache = cache
+    w.query("SELECT 1 AS i")
+    w.query("SELECT 2 AS i")
+    assert w.probes == 2 and len(cache.d) == 2
+    assert E.shape_hash("SELECT 1", ["a"]) != E.shape_hash("SELECT 1", ["b"]) and E.shape_hash("SELECT 1", ["a"]) == E.shape_hash("SELECT 1", ["a"])
+
+
+def test_a_cached_type_that_cannot_read_the_data_is_dropped_and_probed_again_once():
+    cache = MemCache()
+    fx = FakeExpandfi(answer=lambda q: (["d"], [["2026-01-02"]]), oids=[1082])
+    w, _, _ = mcp_warehouse(fx)
+    w._cache = cache
+    cache.d[E.shape_hash("SELECT d", ["d"])] = [23]                                     # an old, wrong type: int4 cannot read a date
+    assert w.query("SELECT d") == [(dt.date(2026, 1, 2),)]
+    assert cache.drops == 1 and w.probes == 1 and cache.d[E.shape_hash("SELECT d", ["d"])] == [1082]
+
+
+def test_the_query_budget_line_counts_accepted_run_queries(capsys):
+    fx = FakeExpandfi(answer=lambda q: (["i"], [["1"]]), oids=[23], refusals=["busy"])
+    w, t, ctx = mcp_warehouse(fx)
+    w.query("SELECT 1")
+    ctx.cache[E.CACHE_KEY] = w
+    E.log_budget(ctx)
+    assert "[feeds] expandfi: 2 queries this run (1 of them type probes)" in capsys.readouterr().out          # the refused attempt is not counted

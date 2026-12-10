@@ -39,6 +39,7 @@ import dataclasses
 import datetime as dt
 import decimal
 import gzip
+import hashlib
 import io
 import re
 import uuid
@@ -58,9 +59,12 @@ LOCK_WAIT_S = 120
 # app.projection.inventory_demand.constants.HEADER_PRODUCT by a test; 'Other' is deliberately absent.
 AMAZON_SLUG = {"Vital Bull": "bull", "Beef Liver": "liver", "Boneflex": "boneflex", "Vital Belle": "belle", "Vital Flow": "flow"}
 
-RETRY_REFUSALS = {                                   # refusal code -> backoff seconds per attempt (the last value repeats); bounded by MAX_REFUSAL_TRIES
-    "rate_limited": (15, 30, 60), "too_many_running": (10, 20, 30), "busy": (60,)}
-MAX_REFUSAL_TRIES = 8
+RETRY_REFUSALS = {                                   # refusal code -> backoff seconds per attempt (the last value repeats); bounded by REFUSAL_TRIES
+    "rate_limited": (300,), "too_many_running": (10, 20, 30), "busy": (60,)}
+# ExpandFi allows 60 run_query calls per hour per login: a rate_limited refusal means wait for the hour to roll, so it waits in 5 minute steps for up to 65 minutes
+# (13 waits, 14 tries); the other refusals clear in seconds.
+REFUSAL_TRIES = {"rate_limited": 14, "too_many_running": 8, "busy": 8}
+MAX_REFUSAL_TRIES = max(REFUSAL_TRIES.values())
 POLL_DELAYS = (1, 2, 3, 5, 5, 8, 10)                 # seconds between get_query polls; the last value repeats
 POLL_SLACK_S = 180                                   # wait this long beyond the statement timeout the server reports before giving up
 DEFAULT_STATEMENT_TIMEOUT_S = 600
@@ -171,22 +175,85 @@ def type_probe_sql(sql_text: str, ncols: int) -> str:
     return f"SELECT {sel} FROM (SELECT 1) AS one LEFT JOIN ({body}) AS q({', '.join(names)}) ON false"
 
 
+def shape_hash(stmt_template: str, columns: list[str]) -> str:
+    """The identity of a statement shape: its text with the %(name)s markers (not the parameter values) and its output column names."""
+    return hashlib.sha256((stmt_template + "\0" + "\x1f".join(columns)).encode()).hexdigest()
+
+
+class TypeCache(Protocol):
+    def get(self, shape: str) -> list[int] | None: ...
+    def put(self, shape: str, oids: list[int]) -> None: ...
+    def drop(self, shape: str) -> None: ...
+
+
+class DbTypeCache:
+    """expandfi_type_cache (migration 310). Never fatal: any database problem means a miss, and the type is probed as before."""
+
+    def __init__(self, url: str):
+        self.url, self._rows = url, None
+
+    def _load(self) -> dict:
+        if self._rows is None:
+            self._rows = {}
+            try:
+                import psycopg
+                with psycopg.connect(self.url, connect_timeout=15) as c:
+                    self._rows = {r[0]: list(r[1]) for r in c.execute("SELECT shape, oids FROM expandfi_type_cache")}
+            except Exception as e:                                                   # noqa: BLE001
+                log(f"expandfi: type cache not readable ({type(e).__name__}), probing types")
+        return self._rows
+
+    def _write(self, stmt: str, args: tuple) -> None:
+        try:
+            import psycopg
+            with psycopg.connect(self.url, connect_timeout=15) as c:
+                c.execute(stmt, args)
+        except Exception as e:                                                       # noqa: BLE001
+            log(f"expandfi: type cache not writable ({type(e).__name__})")
+
+    def get(self, shape: str) -> list[int] | None:
+        return self._load().get(shape)
+
+    def put(self, shape: str, oids: list[int]) -> None:
+        self._load()[shape] = list(oids)
+        self._write("INSERT INTO expandfi_type_cache (shape, oids) VALUES (%s, %s) ON CONFLICT (shape) DO UPDATE SET oids = EXCLUDED.oids", (shape, list(oids)))
+
+    def drop(self, shape: str) -> None:
+        self._load().pop(shape, None)
+        self._write("DELETE FROM expandfi_type_cache WHERE shape = %s", (shape,))
+
+
 class Warehouse:
     """Read-only SQL against the ExpandFi warehouse (merchant 1452) through a Transport. `query` returns list[tuple] typed like psycopg's own results."""
 
-    def __init__(self, transport: Transport, sleep: Callable[[float], None] = lambda s: None):
+    def __init__(self, transport: Transport, sleep: Callable[[float], None] = lambda s: None, type_cache: "TypeCache | None" = None):
         self._t, self._sleep = transport, sleep
         self.queries = 0
+        self.probes = 0
         self._types: dict[tuple, list[int]] = {}
+        self._cache = type_cache
 
-    def _oids(self, key: str, sql_text: str, columns: list[str]) -> list[int]:
+    def _oids(self, key: str, sql_text: str, columns: list[str], fresh: bool = False) -> list[int]:
+        """Column type OIDs of a statement shape: this run's memory, then the persistent cache, then one probe query (stored for the next run)."""
         k = (key, len(columns))
+        shape = shape_hash(key, columns)
+        if fresh:
+            self._types.pop(k, None)
+            if self._cache is not None:
+                self._cache.drop(shape)
         if k not in self._types:
-            self.queries += 1
-            probe = self._t.run(type_probe_sql(sql_text, len(columns)))
-            if probe.truncated or len(probe.rows) != 1 or len(probe.rows[0]) != len(columns) or any(v is None for v in probe.rows[0]):
-                raise FeedError("expandfi: the column types of the result could not be determined")
-            self._types[k] = [int(v) for v in probe.rows[0]]
+            cached = self._cache.get(shape) if self._cache is not None else None
+            if cached is not None and len(cached) == len(columns):
+                self._types[k] = cached
+            else:
+                self.queries += 1
+                self.probes += 1
+                probe = self._t.run(type_probe_sql(sql_text, len(columns)))
+                if probe.truncated or len(probe.rows) != 1 or len(probe.rows[0]) != len(columns) or any(v is None for v in probe.rows[0]):
+                    raise FeedError("expandfi: the column types of the result could not be determined")
+                self._types[k] = [int(v) for v in probe.rows[0]]
+                if self._cache is not None:
+                    self._cache.put(shape, self._types[k])
         return self._types[k]
 
     def _paged(self, sql_text: str, first: RawResult) -> RawResult:
@@ -218,7 +285,12 @@ class Warehouse:
             res = self._paged(sql_text, res)
         if not res.rows:
             return []
-        return coerce_rows(res.rows, self._oids(key, sql_text, res.columns))
+        try:
+            return coerce_rows(res.rows, self._oids(key, sql_text, res.columns))
+        except FeedError:
+            if self._cache is None:
+                raise
+            return coerce_rows(res.rows, self._oids(key, sql_text, res.columns, fresh=True))     # a stale cached type: probe again, once
 
 
 # ---------------------------------------------------------------------------------------------------------------- MCP transport (run_query / get_query / download_query_result)
@@ -235,6 +307,7 @@ class McpTransport:
     def __init__(self, ctx: Ctx, mcp: Any, relogin: Callable[[], Any] | None = None, merchant_id: int = auth.MERCHANT_ID):
         self.ctx, self.mcp, self._relogin, self.merchant_id = ctx, mcp, relogin, merchant_id
         self.limits: dict = {}
+        self.submitted = 0                                                           # run_query calls ExpandFi accepted this run (its quota counts these)
 
     def _call(self, name: str, args: dict) -> Any:
         try:
@@ -247,7 +320,7 @@ class McpTransport:
             return self.mcp.call_tool(name, args)                                    # a second rejection propagates as AuthError
 
     def _start(self, sql_text: str) -> int:
-        last = ""
+        last, refused = "", {}
         for attempt in range(MAX_REFUSAL_TRIES):
             try:
                 res = self._call("run_query", {"merchant_id": self.merchant_id, "sql": sql_text})
@@ -256,6 +329,7 @@ class McpTransport:
                 if isinstance(res, dict) and res.get("query_id") is not None and not err:
                     if isinstance(res.get("limits"), dict):
                         self.limits = res["limits"]
+                    self.submitted += 1
                     return int(res["query_id"])
             except AuthError:
                 raise
@@ -265,9 +339,15 @@ class McpTransport:
             if code is None:
                 raise FeedError(scrub(f"expandfi run_query: {text or 'no query_id returned'}", 240))
             last = code
+            n = refused[code] = refused.get(code, 0) + 1
+            if n >= REFUSAL_TRIES[code]:
+                break
             delays = RETRY_REFUSALS[code]
-            self.ctx.sleep(delays[min(attempt, len(delays) - 1)])
-        raise FeedError(f"expandfi run_query: gave up after {MAX_REFUSAL_TRIES} tries ({last})")
+            wait = delays[min(n - 1, len(delays) - 1)]
+            if code == "rate_limited":
+                log(f"expandfi: rate limited (60 queries per hour), waiting {int(wait)} s ({self.submitted} queries so far this run)")
+            self.ctx.sleep(wait)
+        raise FeedError(f"expandfi run_query: gave up after {sum(refused.values())} tries ({last})")
 
     def _wait(self, qid: int) -> dict:
         limit = int((self.limits.get("statement_timeout_seconds") or DEFAULT_STATEMENT_TIMEOUT_S)) + POLL_SLACK_S
@@ -391,11 +471,19 @@ def get_warehouse(ctx: Ctx) -> Warehouse:
         except FeedError as e:
             ctx.cache[CACHE_KEY + ".failed"] = e
             raise
-        w = ctx.cache[CACHE_KEY] = Warehouse(McpTransport(ctx, mcp, relogin=lambda: _login(ctx)), sleep=ctx.sleep)
+        w = ctx.cache[CACHE_KEY] = Warehouse(McpTransport(ctx, mcp, relogin=lambda: _login(ctx)), sleep=ctx.sleep,
+                                           type_cache=DbTypeCache(ctx.env["DATABASE_URL"]) if ctx.env.get("DATABASE_URL") else None)
     return w
 
 
-# ---------------------------------------------------------------------------------------------------------------- Amazon: sales and Ads by day
+def log_budget(ctx: Ctx) -> None:
+    """One line for the cron log: how many of ExpandFi's 60 queries per hour this process used."""
+    w = ctx.cache.get(CACHE_KEY)
+    if w is not None:
+        log(f"expandfi: {getattr(w._t, 'submitted', w.queries)} queries this run ({w.probes} of them type probes)")
+
+
+# ---------------------------------------------------------------------------------------------------------------- Amazon: sales and ads by day
 
 REVENUE_SQL = """
     SELECT s.purchase_date::date AS day,

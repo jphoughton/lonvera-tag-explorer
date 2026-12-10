@@ -27049,6 +27049,48 @@
    ]
   },
   {
+   "name": "public.expandfi_type_cache",
+   "schema": "public",
+   "relation": "expandfi_type_cache",
+   "kind": "table",
+   "group": "orders",
+   "purpose": "Plumbing: the Postgres column types of each ExpandFi statement shape, probed once so the ExpandFi feeds do not spend one of ExpandFi's 60 queries per hour on a type probe every run. Not analysis data.",
+   "grain": "one row per statement shape (sha256 of the statement text and its output column names)",
+   "primary_key": [
+    "shape"
+   ],
+   "foreign_keys": [],
+   "source": "etl.feeds.expandfi_feeds (DbTypeCache)",
+   "refresh": "written on a probe miss; a row whose types fail to read the data is deleted and probed again",
+   "coverage": "n/a",
+   "caveats": [
+    "A changed statement or column list is a new shape (a new row); old rows are left behind and are harmless."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "shape",
+     "type": "text",
+     "nullable": false,
+     "description": "sha256 hex of the statement template and its column names (primary key)."
+    },
+    {
+     "name": "oids",
+     "type": "integer[]",
+     "nullable": false,
+     "description": "Postgres type OID of each output column, in order."
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the shape was probed."
+    }
+   ],
+   "examples": []
+  },
+  {
    "name": "public.nc_by_country_daily",
    "schema": "public",
    "relation": "nc_by_country_daily",

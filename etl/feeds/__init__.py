@@ -211,6 +211,8 @@ def run(conn, only: Iterable[str] | None = None, days: int | None = None, ctx: C
         if e["status"] == "stale" and e["mode"] == "direct":
             stale += 1
             out(f"[feeds] feed {e['key']} last data {e['data_through']}, {e['age_days']} days old (stale after {e['stale_after_days']} days)")
+    from . import expandfi_feeds
+    expandfi_feeds.log_budget(ctx)
     return 1 if failed or stale else 0
 
 
