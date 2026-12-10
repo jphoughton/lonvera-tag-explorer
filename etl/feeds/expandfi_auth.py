@@ -2,12 +2,11 @@
 
     python -m etl.feeds.expandfi_auth login      JOSH ONLY, once: opens the browser, he logs in to ExpandFi and approves; the refresh token is stored encrypted
     python -m etl.feeds.expandfi_auth refresh    refresh the access token from the stored refresh token (what the unattended job does); prints expiry only
-    python -m etl.feeds.expandfi_auth spike      refresh -> one MCP call -> the database host/port the MCP reports -> TCP connect -> SELECT 1 (read-only)
-    python -m etl.feeds.expandfi_auth tcp HOST PORT   plain TCP connect test, no login needed (run it where the job will run, e.g. as a Railway one-off)
+    python -m etl.feeds.expandfi_auth spike      refresh -> MCP initialize -> tool list -> run_query `SELECT 1` through the same Warehouse the feeds use; prints the server's limits
 
 ExpandFi's OAuth metadata (https://app.expandfi.com/.well-known/oauth-authorization-server): authorization_code + refresh_token, PKCE S256, public client
-(token_endpoint_auth_method none), dynamic client registration, resource indicators, scopes mcp_full mcp_read mcp_write mcp_db. The Postgres credentials the
-warehouse accepts are minted per call by the MCP tool `readonly_db_connection` (30-minute lifetime); the job mints one per run, never stores it.
+(token_endpoint_auth_method none), dynamic client registration, resource indicators, scopes mcp_full mcp_read mcp_write mcp_db. SQL runs on ExpandFi's side through the MCP tools `run_query` /
+`get_query` / `download_query_result` (the 30-minute Postgres login of the retired tool `readonly_db_connection` no longer exists); see etl.feeds.expandfi_feeds.
 
 Storage: table feed_oauth, refresh token encrypted with Fernet (cryptography) using env FEEDS_ENC_KEY. `login` creates the key if it is missing and sets it on
 the Railway `etl` service through the Railway CLI over stdin. Nothing secret is printed, logged or written to a file; errors go through scrub().
@@ -16,17 +15,16 @@ from __future__ import annotations
 
 import argparse
 import base64
+import decimal
 import hashlib
 import http.server
 import json
 import os
 import re
 import secrets
-import socket
 import subprocess
 import sys
 import threading
-import time
 import urllib.parse
 import webbrowser
 from dataclasses import dataclass
@@ -295,63 +293,6 @@ class McpClient:
         return [t.get("name", "") for t in ((body or {}).get("result") or {}).get("tools") or []]
 
 
-DSN_RX = re.compile(r"postgres(?:ql)?://[^\s\"']+", re.I)
-
-
-def find_dsn(result: Any) -> str:
-    """The Postgres connection string inside a tool result (any key), or raise."""
-    if isinstance(result, dict):
-        for k, v in result.items():
-            if isinstance(v, str) and DSN_RX.fullmatch(v.strip()):
-                return v.strip()
-        for v in result.values():
-            try:
-                return find_dsn(v)
-            except FeedError:
-                continue
-    elif isinstance(result, (list, tuple)):
-        for v in result:
-            try:
-                return find_dsn(v)
-            except FeedError:
-                continue
-    elif isinstance(result, str):
-        m = DSN_RX.search(result)
-        if m:
-            return m.group(0)
-    raise FeedError("expandfi: the tool result holds no Postgres connection string")
-
-
-def dsn_host_port(dsn: str) -> tuple[str, int]:
-    u = urllib.parse.urlparse(dsn)
-    if not u.hostname:
-        raise FeedError("expandfi: the connection string has no host")
-    return u.hostname, u.port or 5432
-
-
-def mint_dsn(mcp: McpClient, merchant_id: int = MERCHANT_ID) -> str:
-    """The same sequence the desktop runbooks use: freshness gate calls, then readonly_db_connection. The credential is returned, never logged."""
-    for gate in ("get_docs_version", "get_skills_version"):
-        try:
-            mcp.call_tool(gate, {})
-        except FeedError:
-            pass                                     # advisory preconditions; the tool call below is what matters
-    try:
-        res = mcp.call_tool("readonly_db_connection", {"merchant_id": merchant_id})
-    except FeedError:
-        res = mcp.call_tool("readonly_db_connection", {"merchant_id": str(merchant_id)})
-    return find_dsn(res)
-
-
-def tcp_check(host: str, port: int, timeout: float = 10.0) -> tuple[bool, str, float]:
-    t0 = time.monotonic()
-    try:
-        with socket.create_connection((host, port), timeout=timeout):
-            return True, "connected", (time.monotonic() - t0) * 1000
-    except OSError as e:
-        return False, f"{type(e).__name__}", (time.monotonic() - t0) * 1000
-
-
 # ---------------------------------------------------------------------------------------------------------------- CLI
 
 class _Callback(http.server.BaseHTTPRequestHandler):
@@ -452,50 +393,37 @@ def refresh_cmd() -> int:
 
 def spike() -> int:
     import psycopg
-    ctx = make_ctx(env={**os.environ, "FEEDS_ENC_KEY": _enc_key(create=False)})
+    from . import expandfi_feeds as E
+    ctx = make_ctx(env={**os.environ, "FEEDS_ENC_KEY": _enc_key(create=False), "DATABASE_URL": _db_url()})
     with psycopg.connect(_db_url()) as conn:
         t = access_token(conn, ctx)
     print("1. token refresh: ok")
     mcp = McpClient(ctx, t.access_token)
     info = mcp.initialize()
     names = mcp.list_tools()
-    print(f"2. MCP initialize ok (server {((info.get('serverInfo') or {}).get('name') or '?')}); {len(names)} tools; readonly_db_connection present: {'readonly_db_connection' in names}")
-    dsn = mint_dsn(mcp)
-    host, port = dsn_host_port(dsn)
-    print(f"3. database credential minted (not shown); host {host} port {port}")
-    ok, why, ms = tcp_check(host, port)
-    print(f"4. TCP connect from this machine: {'OK' if ok else 'FAILED'} ({why}, {ms:.0f} ms). Repeat from Railway with `tcp {host} {port}` in a one-off run.")
-    if not ok:
+    need = ("run_query", "get_query", "download_query_result")
+    print(f"2. MCP initialize ok (server {((info.get('serverInfo') or {}).get('name') or '?')}); {len(names)} tools; "
+          + ", ".join(f"{n} present: {n in names}" for n in need))
+    if not all(n in names for n in need):
         return 1
-    try:
-        with psycopg.connect(dsn, connect_timeout=15) as pg:
-            pg.execute("SET default_transaction_read_only = on")
-            pg.execute("SELECT 1").fetchone()
-        print("5. SELECT 1 over the minted credential: ok (read-only session)")
-    except Exception as e:                                              # noqa: BLE001
-        print("5. database login FAILED:", scrub(f"{type(e).__name__}: {e}", 200))
-        return 1
-    return 0
+    tr = E.McpTransport(ctx, mcp)
+    w = E.Warehouse(tr, sleep=ctx.sleep)
+    rows = w.query("SELECT 1 AS one, DATE '2026-01-02' AS d, 1.50::numeric AS n")
+    print(f"3. run_query SELECT 1 -> {rows}")
+    print(f"4. server limits: {tr.limits}")
+    return 0 if rows == [(1, datetime(2026, 1, 2).date(), decimal.Decimal("1.50"))] else 1
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m etl.feeds.expandfi_auth", description=__doc__.split("\n\n")[0])
-    ap.add_argument("cmd", choices=["login", "refresh", "spike", "tcp"])
-    ap.add_argument("host", nargs="?")
-    ap.add_argument("port", nargs="?", type=int)
+    ap.add_argument("cmd", choices=["login", "refresh", "spike"])
     a = ap.parse_args(argv)
     try:
         if a.cmd == "login":
             return login()
         if a.cmd == "refresh":
             return refresh_cmd()
-        if a.cmd == "spike":
-            return spike()
-        if not (a.host and a.port):
-            sys.exit("usage: tcp HOST PORT")
-        ok, why, ms = tcp_check(a.host, a.port)
-        print(f"{a.host}:{a.port} {'OK' if ok else 'FAILED'} ({why}, {ms:.0f} ms)")
-        return 0 if ok else 1
+        return spike()
     except FeedError as e:
         print(f"[expandfi] {scrub(e)}", file=sys.stderr)
         return 1

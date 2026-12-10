@@ -2,7 +2,7 @@
 
     python -m etl.shopify_orders [--days N] [--full] [--dry-run]
 
-Source: ExpandFi warehouse, merchant 1452, table shopify_orders (READ ONLY, the same credential path as the other ExpandFi feeds: etl.feeds.expandfi_feeds.get_warehouse).
+Source: ExpandFi warehouse, merchant 1452, table shopify_orders (READ ONLY, the same server-run SQL transport as the other ExpandFi feeds: etl.feeds.expandfi_feeds.get_warehouse).
 Runs on the `feeds` service (scripts/deploy/run_feeds.sh, cron 0 21 * * * UTC) after the feeds. No personal data is read into the app: no email, name, address or phone;
 the customer is the Shopify customer id, the ship-to is country and region only.
 

@@ -15,12 +15,10 @@ from etl.feeds import expandfi_auth as X
 from etl.feeds import expandfi_feeds as E
 from etl.feeds import verify as V
 from etl.feeds.common import AuthError, FeedEmpty, FeedError, Span, make_ctx
-from feeds_helpers import FakeResponse, FakeSession
+from feeds_helpers import FakeExpandfi, FakeResponse, FakeSession, LocalPgTransport
 
 D = dt.date
 SPAN = Span(D(2026, 11, 1), D(2026, 11, 3))
-PASSWORD = "S3cretPassw0rd"
-DSN = f"postgresql://ro_user_2026_11_04:{PASSWORD}@db.example.internal:5432/tenant_1452"
 NOW = dt.datetime(2026, 11, 4, 20, tzinfo=dt.timezone.utc)
 
 
@@ -48,7 +46,7 @@ def wh(feeds_db):
     with psycopg.connect(feeds_db, autocommit=True) as c:
         c.execute(WAREHOUSE_DDL)
     dsn = feeds_db + ("&" if "?" in feeds_db else "?") + "options=" + urllib.parse.quote("-c search_path=exwh")
-    return E.Warehouse(dsn), feeds_db
+    return E.Warehouse(LocalPgTransport(dsn)), feeds_db
 
 
 def put(url, table, rows, cols):
@@ -258,74 +256,55 @@ def test_pull_nc_product_empty_window_writes_nothing(wh):
         E.pull_nc_product(make_ctx(cache={E.CACHE_KEY: w}), SPAN)
 
 
-# ---------------------------------------------------------------------------------------------------------------- credentials: login, one per run, never leaked
-
-def sse(msg, sid="sess-1"):
-    return FakeResponse(200, text="event: message\ndata: " + json.dumps(msg) + "\n\n", headers={"Content-Type": "text/event-stream", "Mcp-Session-Id": sid})
-
-
-def rpc(result):
-    return {"jsonrpc": "2.0", "id": 1, "result": result}
-
-
-def expandfi_session(minted: list[str] | None = None, refreshes: list | None = None) -> FakeSession:
-    s = FakeSession()
-    s.on(lambda c: c["url"].endswith("oauth-authorization-server"), FakeResponse(200, {
-        "authorization_endpoint": "https://app.expandfi.com/mcp/oauth/authorize", "token_endpoint": "https://app.expandfi.com/mcp/oauth/token",
-        "registration_endpoint": "https://app.expandfi.com/mcp/oauth/register"}))
-    s.on(lambda c: c["url"].endswith("/token"), FakeResponse(200, {"access_token": "AT-1", "refresh_token": "RT-2", "expires_in": 3600}))
-    s.on(lambda c: (c["json"] or {}).get("method") == "initialize", sse(rpc({"protocolVersion": "2025-06-18", "serverInfo": {"name": "ExpandFi"}})))
-    s.on(lambda c: (c["json"] or {}).get("method") == "notifications/initialized", FakeResponse(202))
-
-    def tool(c):
-        name = c["json"]["params"]["name"]
-        if name == "readonly_db_connection":
-            (minted if minted is not None else []).append(name)
-            return sse(rpc({"content": [{"type": "text", "text": json.dumps({"connection_string": DSN})}]}))
-        return sse(rpc({"content": [{"type": "text", "text": "ok"}]}))
-    s.on(lambda c: (c["json"] or {}).get("method") == "tools/call", tool)
-    return s
-
+# ---------------------------------------------------------------------------------------------------------------- login: one per run, never leaked
 
 def ctx_for(feeds_db, session, key):
     return make_ctx(session=session, sleep=lambda s: None, now_utc=NOW, today=D(2026, 11, 4), env={"DATABASE_URL": feeds_db, "FEEDS_ENC_KEY": key})
 
 
-def test_one_login_refresh_and_one_minted_credential_serve_every_feed_of_the_run(conn, feeds_db):
+def stored_login(conn):
     key = X.new_key()
     X.store_tokens(conn, key, "cid", X.Tokens("AT-0", "RT-1", NOW, "mcp_read mcp_db"), "mcp_read mcp_db")
-    minted: list[str] = []
-    s = expandfi_session(minted)
+    return key
+
+
+def test_one_login_refresh_serves_every_feed_of_the_run_and_the_rotated_token_is_stored(conn, feeds_db):
+    key = stored_login(conn)
+    fx = FakeExpandfi(answer=lambda q: (["one"], [["1"]]), oids=[23])
+    s = fx.session()
     ctx = ctx_for(feeds_db, s, key)
     w1 = E.get_warehouse(ctx)
     w2 = E.get_warehouse(ctx)
-    assert w1 is w2 and len(minted) == 1
-    assert len([c for c in s.calls if c["url"].endswith("/token")]) == 1
-    stored = conn.execute("SELECT enc_refresh_token FROM feed_oauth").fetchone()[0]
-    assert X.decrypt(key, bytes(stored)) == "RT-2"                                          # the rotated token was stored
-    assert w1._dsn == DSN and PASSWORD not in repr(w1.__dict__.get("queries"))
+    assert w1 is w2 and fx.token_requests == 1
+    assert w1.query("SELECT 1") == [(1,)]
+    assert X.decrypt(key, bytes(conn.execute("SELECT enc_refresh_token FROM feed_oauth").fetchone()[0])) == "RT-2"
+    assert [n for n, _ in fx.tool_calls[:2]] == ["get_docs_version", "get_skills_version"]            # the freshness gate calls run first
+    assert fx.tool_calls[2][0] == "run_query" and fx.tool_calls[2][1]["merchant_id"] == 1452
 
 
 def test_a_second_process_refreshing_at_the_same_time_waits_then_fails_clearly(conn, feeds_db):
-    key = X.new_key()
-    X.store_tokens(conn, key, "cid", X.Tokens("AT-0", "RT-1", NOW, "mcp_read mcp_db"), "mcp_read mcp_db")
+    key = stored_login(conn)
     holder = psycopg.connect(feeds_db)
     try:
         holder.execute("SELECT pg_advisory_lock(hashtext('feeds.expandfi.refresh'))")
-        s = expandfi_session()
+        fx = FakeExpandfi()
         with pytest.raises(FeedError, match="another process"):
-            E.get_warehouse(ctx_for(feeds_db, s, key))
-        assert not [c for c in s.calls if c["url"].endswith("/token")]                       # it never refreshed while the other process held the lock
+            E.get_warehouse(ctx_for(feeds_db, fx.session(), key))
+        assert fx.token_requests == 0                                                   # it never refreshed while the other process held the lock
     finally:
         holder.close()
-    E.get_warehouse(ctx_for(feeds_db, expandfi_session(), key))                              # lock released with the connection: works again
+    E.get_warehouse(ctx_for(feeds_db, FakeExpandfi().session(), key))                   # lock released with the connection: works again
+
+
+def rejecting_session(fx):
+    s = fx.session()
+    s.routes.insert(0, (lambda c: c["url"].endswith("/token"), FakeResponse(400, {"error": "invalid_grant"})))
+    return s
 
 
 def test_a_rejected_login_raises_auth_error_and_the_feed_writes_nothing_and_stays_stale(conn, feeds_db):
-    key = X.new_key()
-    X.store_tokens(conn, key, "cid", X.Tokens("AT-0", "RT-1", NOW, "mcp_read mcp_db"), "mcp_read mcp_db")
-    s = expandfi_session()
-    s.routes.insert(1, (lambda c: c["url"].endswith("/token"), FakeResponse(400, {"error": "invalid_grant"})))
+    key = stored_login(conn)
+    s = rejecting_session(FakeExpandfi())
     ctx = ctx_for(feeds_db, s, key)
     with pytest.raises(AuthError, match="login"):
         E.pull_amazon(ctx, SPAN)
@@ -340,78 +319,47 @@ def test_a_rejected_login_raises_auth_error_and_the_feed_writes_nothing_and_stay
 
 
 def test_a_failed_login_is_remembered_for_the_run_so_later_feeds_do_not_refresh_again(conn, feeds_db):
-    key = X.new_key()
-    X.store_tokens(conn, key, "cid", X.Tokens("AT-0", "RT-1", NOW, "mcp_read mcp_db"), "mcp_read mcp_db")
-    s = expandfi_session()
-    s.routes.insert(1, (lambda c: c["url"].endswith("/token"), FakeResponse(400, {"error": "invalid_grant"})))
+    key = stored_login(conn)
+    s = rejecting_session(FakeExpandfi())
     ctx = ctx_for(feeds_db, s, key)
-    for f in E.FEEDS:                                                       # the three feeds of one run
+    for f in E.FEEDS:                                                       # the feeds of one run
         with pytest.raises(AuthError, match="login"):
             f.pull(ctx, SPAN)
     assert len([c for c in s.calls if c["url"].endswith("/token")]) == 1
 
 
-def connect_raising(msg_for):
-    def connect(dsn, timeout_ms):
-        raise psycopg.OperationalError(msg_for(dsn))
-    return connect
+def test_an_access_token_that_expires_mid_run_is_refreshed_once_and_the_query_continues(conn, feeds_db):
+    key = stored_login(conn)
+    fx = FakeExpandfi(answer=lambda q: (["one"], [["1"]]), oids=[23], reject_after=4)       # gate calls = 2, run_query = 3, get_query = 4, then 401s
+    ctx = ctx_for(feeds_db, fx.session(), key)
+    w = E.get_warehouse(ctx)
+    assert w.query("SELECT 1") == [(1,)]                                                # the type probe hits the expired token, refreshes, goes on
+    assert fx.token_requests == 2
+    assert w.query("SELECT 2") == [(1,)]                                                # the new token keeps working
 
 
-def test_an_expired_credential_is_replaced_once_and_a_second_rejection_is_an_auth_error():
-    seen = []
-
-    class Conn:
-        def execute(self, stmt, params=None):
-            class R:
-                def fetchall(self_inner):
-                    return [(1,)]
-            return R()
-
-        def close(self):
-            pass
-
-    def connect(dsn, timeout_ms):
-        seen.append(dsn)
-        if dsn == "old":
-            raise psycopg.OperationalError('connection failed: FATAL:  password authentication failed for user "ro"')
-        return Conn()
-    w = E.Warehouse("old", remint=lambda: "new", connect=connect)
-    assert w.query("SELECT 1") == [(1,)] and seen == ["old", "new"]
-    always = E.Warehouse("old", remint=lambda: "old2", connect=connect_raising(lambda d: "password authentication failed"))
-    with pytest.raises(AuthError, match="twice"):
-        always.query("SELECT 1")
-    none = E.Warehouse("old", connect=connect_raising(lambda d: "password authentication failed"))
+def test_an_access_token_rejected_again_after_the_refresh_is_an_auth_error(conn, feeds_db):
+    key = stored_login(conn)
+    fx = FakeExpandfi(answer=lambda q: (["one"], [["1"]]), oids=[23])
+    s = fx.session()
+    ctx = ctx_for(feeds_db, s, key)
+    w = E.get_warehouse(ctx)
+    s.routes.insert(0, (lambda c: c["url"].endswith("/mcp") and (c["json"] or {}).get("method") == "tools/call", FakeResponse(403, text="no")))
     with pytest.raises(AuthError):
-        none.query("SELECT 1")
+        w.query("SELECT 1")
+    assert fx.token_requests == 2                                                       # one refresh, not a loop
 
 
-def test_the_credential_never_appears_in_errors_or_the_attempt_log(conn):
-    class Boom:
-        _dsn = DSN
-
-        def query(self, *a, **k):
-            raise E.Warehouse(DSN, connect=connect_raising(lambda d: f"could not connect using {d} (password {PASSWORD})")).query("SELECT 1")
-    ctx = make_ctx(today=D(2026, 11, 4), cache={E.CACHE_KEY: Boom()})
+def test_secrets_never_appear_in_errors_or_the_attempt_log(conn, feeds_db):
+    key = stored_login(conn)
+    secret_fx = FakeExpandfi(answer=lambda q: (["x"], []))
+    secret_fx.tool_run_query = lambda a: (True, "invalid_sql: syntax error near Bearer AT-2 and https://app.expandfi.com/mcp/query_results/abc?token=SECRETLINK")
+    ctx = ctx_for(feeds_db, secret_fx.session(), key)
     with pytest.raises(FeedError) as e:
         feeds.pull_and_write(conn, feed("nc_product"), "shadow", 14, ctx)
-    assert PASSWORD not in str(e.value) and "ro_user_2026_11_04" not in str(e.value)
+    assert "AT-2" not in str(e.value) and "SECRETLINK" not in str(e.value)
     note = conn.execute("SELECT note FROM proj_feed_attempts WHERE feed = 'nc_product'").fetchone()[0]
-    assert PASSWORD not in note and DSN not in note
-
-
-def test_query_errors_are_scrubbed_and_timeouts_are_named(wh):
-    w, _ = wh
-    with pytest.raises(FeedError) as e:
-        w.query("SELECT * FROM table_that_does_not_exist")
-    assert "table_that_does_not_exist" in str(e.value) and "postgresql://" not in str(e.value)
-    with pytest.raises(FeedError, match="exceeded"):
-        w.query("SELECT pg_sleep(2)", timeout_ms=200)
-
-
-def test_the_warehouse_session_is_read_only(wh):
-    w, _ = wh
-    with pytest.raises(FeedError, match="read-only"):
-        w.query("CREATE TABLE exwh.nope (x int)")
+    assert "AT-2" not in note and "SECRETLINK" not in note
 
 
 # ---------------------------------------------------------------------------------------------------------------- window replace, scope, definitions

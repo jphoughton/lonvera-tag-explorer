@@ -1,6 +1,6 @@
 """New customers' first orders with what ties each to a landing page: table landing_new_orders (migration 292), for the Landing pages view.
 
-Source: ExpandFi warehouse, merchant 1452, table shopify_orders (READ ONLY, the same credential path as etl.shopify_orders). Runs on the `feeds` service after etl.shopify_orders.
+Source: ExpandFi warehouse, merchant 1452, table shopify_orders (READ ONLY, the same server-run SQL transport as etl.shopify_orders). Runs on the `feeds` service after etl.shopify_orders.
 
 One row per FIRST order ever of a customer (the app's new-customer rule, etl.shopify_orders.FIRSTS_SQL) that is a real sale: online store or Checkout Champ, not cancelled, not a test, above $0,
 not a free sample, replacement, reshipment or subscription rebill. Returning customers and rebills are not read into this table.

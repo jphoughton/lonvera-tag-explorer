@@ -506,3 +506,19 @@ def test_supply_direct_with_no_count_to_follow_reads_the_cells_and_warns(dconn):
     out = SUPPLY.refresh(dconn, 14, today=TODAY, reader=revamp_cells)
     assert out["rows"] == 4 and out["data_through"] == "2026-11-02" and out["warnings"][0].startswith("stock_revamp: no Revamp count")
     dconn.rollback()
+
+
+def test_a_stale_sheet_fallback_never_deletes_rows_newer_than_the_sheet(pacing_ready):
+    """2026-11-24..12-10: every fallback of the direct amazon feed reloaded the stale 'Amazon - Daily' tab (last day Nov 2 here) with `DELETE day >= last - days + 1`,
+    which also erased the days the direct pull had written AFTER the sheet's last day. Only the sheet's own span may be replaced."""
+    conn, grids = pacing_ready
+    PACING.refresh(conn, days=20)                                                                                       # sheet history: Oct 14 .. Nov 2
+    conn.execute("INSERT INTO proj_feed_amazon (day, orders, units, revenue) VALUES ('2026-11-03', 1, 2, 777), ('2026-11-05', 1, 2, 888)")
+    conn.commit()
+    feed = next(f for f in PACING.FEEDS if f.key == "amazon")
+    out = PACING.load_feed(conn, feed, grids.grids["Amazon - Daily"], 14)
+    assert out["data_through"] == "2026-11-02"
+    rows = {r["day"]: float(r["revenue"]) for r in conn.execute("SELECT day, revenue FROM proj_feed_amazon").fetchall()}
+    assert rows[D(2026, 11, 3)] == 777.0 and rows[D(2026, 11, 5)] == 888.0                                              # newer than the sheet: untouched
+    assert rows[D(2026, 11, 2)] == 250.0                                                                                # inside the sheet's span: replaced by the sheet
+    conn.rollback()

@@ -6,7 +6,7 @@ Two tables hold order-level Shopify data for the last 120 Pacific days, rolling:
 
 ## Source and privacy
 
-ExpandFi warehouse, merchant 1452, table `shopify_orders` (read-only), through the same login and minted read-only credential as the other ExpandFi feeds (`etl.feeds.expandfi_feeds.get_warehouse`). The warehouse has no separate line-item table: lines come from the `line_items` array of each order's raw Shopify JSON. Nothing personal is stored: no email, name, address or phone. `customer_id` is the Shopify customer id, the ship-to is country and region only.
+ExpandFi warehouse, merchant 1452, table `shopify_orders` (read-only), through the same login as the other ExpandFi feeds, as server-run SQL (`run_query` / `get_query` / `download_query_result`, no database credential) (`etl.feeds.expandfi_feeds.get_warehouse`). The warehouse has no separate line-item table: lines come from the `line_items` array of each order's raw Shopify JSON. Nothing personal is stored: no email, name, address or phone. `customer_id` is the Shopify customer id, the ship-to is country and region only.
 
 ## Loader
 
