@@ -320,14 +320,19 @@ def _placeholders(n: int) -> str:
     return ", ".join(["%s"] * n)
 
 
-def _write(conn, feed: Feed, rows: list[tuple], since: dt.date | None) -> int:
-    """Replace the feed's rows whose window date is >= since (everything when since is None) with the parsed rows in that window."""
+def _write(conn, feed: Feed, rows: list[tuple], since: dt.date | None, until: dt.date | None = None) -> int:
+    """Replace the feed's rows whose window date is in [since, until] (everything when since is None) with the parsed rows in that window. `until` is the sheet's
+    own last day: rows NEWER than the sheet are never deleted, because a stale sheet (the sheet fallback of a direct-mode feed) would otherwise erase what the
+    direct pull already wrote (2026-11-24 .. 2026-12-10: proj_feed_amazon was cut back to the sheet's last day, 2026-11-16, by every fallback)."""
     wcol = feed.window_col
     if since is None:
         conn.execute(f"DELETE FROM {feed.table}")
         keep = rows
     else:
-        conn.execute(f"DELETE FROM {feed.table} WHERE {wcol} >= %s", (since,))
+        if until is None:
+            conn.execute(f"DELETE FROM {feed.table} WHERE {wcol} >= %s", (since,))
+        else:
+            conn.execute(f"DELETE FROM {feed.table} WHERE {wcol} >= %s AND {wcol} <= %s", (since, until))
         keep = [r for r in rows if feed.window_of(r) >= since]
     if not keep:
         return 0
@@ -358,7 +363,7 @@ def load_feed(conn, feed: Feed, grid: list[list], days: int | None) -> dict:
     since = None
     if days is not None and _table_last_day(conn, feed) is not None:
         since = last - dt.timedelta(days=days - 1)
-    n = _write(conn, feed, rows, since)
+    n = _write(conn, feed, rows, since, last)
     first = min(feed.window_of(r) for r in rows if since is None or feed.window_of(r) >= since)
     _record(conn, feed.key, f"sheet:{feed.tab}", n, first, last, None if since is None else f"trailing {days} days from {since.isoformat()}")
     return {"rows": n, "data_through": last.isoformat(), "since": since.isoformat() if since else None}

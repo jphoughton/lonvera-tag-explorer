@@ -3,11 +3,22 @@ units by product. Server-side ports of the desktop jobs: `amazon_daily.py` (lonv
 `product_daily_sync.py` + `nc_core.py` (lonvera_nc_product: tab `NC Rev - By Product`). Same SQL, same rules, same columns; only the window is explicit
 (since..until) instead of "the last 1,100 days".
 
-Credential: one per run. `get_warehouse(ctx)` refreshes the stored OAuth login (etl.feeds.expandfi_auth, one refresh at a time under a Postgres advisory
-lock because the refresh token rotates), mints the 30-minute read-only warehouse credential through the MCP tool `readonly_db_connection` and keeps it in
-memory in `ctx.cache` so every feed of the run shares it. The credential is never printed, logged or stored; errors pass through scrub() and the
-connection string is blanked out of any message. A failed login or query raises (AuthError / FeedError / FeedEmpty): nothing is written, the feed goes
-stale and the attempt is logged, never a row of zeros.
+Transport (since 2026-12-10): ExpandFi retired the MCP tool `readonly_db_connection` (a 30-minute Postgres login) and runs the SQL itself. `Warehouse.query(stmt,
+params)` keeps its old contract (list of tuples with the Python types psycopg would have returned) but now:
+  1. renders the psycopg-style statement (`%(since)s`, `= ANY(%(channels)s)`) into ONE literal SQL string client-side (`render_sql`);
+  2. sends it with the MCP tool `run_query`, polls `get_query` (never re-running a queued or running statement) and reads the rows from the inline preview
+     (`complete_inline`) or from the single-use csv.gz behind `download_query_result`;
+  3. types the values: the MCP returns text only (column NAMES, no types), so after a non-empty result one cheap probe statement asks Postgres for the type OID of
+     every output column (`pg_typeof` over a join that is constant-false, so the statement body is not executed again) and each value is parsed by psycopg's own
+     text loader for that OID: date, timestamptz, numeric -> Decimal, int, float, bool, jsonb -> dict/list, arrays, NULL -> None, exactly as before;
+  4. never accepts a partial result: a failed / cancelled / expired query, `truncated`, or a row count that does not match raises FeedError (nothing is written);
+     a result past the row or byte cap is re-fetched in ORDER BY / LIMIT / OFFSET pages instead.
+Refusals `rate_limited`, `too_many_running` and `busy` are retried with bounded backoff (ctx.sleep); queries run serially.
+
+Credential: one login per run. `get_warehouse(ctx)` refreshes the stored OAuth login (etl.feeds.expandfi_auth, one refresh at a time under a Postgres advisory
+lock because the refresh token rotates) and keeps the MCP client in `ctx.cache` so every feed of the run shares it; an access token that expires mid-run (about an
+hour) is refreshed once and the call continued. No token, download link or session id is printed, logged or stored; errors pass through scrub(). A failed login or
+query raises (AuthError / FeedError / FeedEmpty): nothing is written, the feed goes stale and the attempt is logged, never a row of zeros.
 
 Rules replicated from the desktop jobs:
   amazon        sales.purchase_date basis, sales_channel in (Amazon.com, Amazon.com B2B) joined to customers (inner join, as the desktop query does);
@@ -23,8 +34,15 @@ Rules replicated from the desktop jobs:
 from __future__ import annotations
 
 import collections
+import csv
+import dataclasses
 import datetime as dt
-from typing import Any, Callable
+import decimal
+import gzip
+import io
+import re
+import uuid
+from typing import Any, Callable, Protocol
 
 from psycopg import sql
 
@@ -35,84 +53,291 @@ from .feed import Feed, Metric
 CACHE_KEY = "expandfi.warehouse"
 SALES_CHANNELS = ["Amazon.com", "Amazon.com B2B"]
 NC_PRODUCTS = ("VitaBull", "Beef Liver", "Boneflex", "Other")            # tab 'NC Rev - By Product': Vital Belle / Vital Flow / unmatched roll into Other
-QUERY_TIMEOUT_MS = 150_000
 LOCK_WAIT_S = 120
 # Product label (sheet 'Amazon - Product Daily') -> the slug the inventory module stores. Kept in step with
 # app.projection.inventory_demand.constants.HEADER_PRODUCT by a test; 'Other' is deliberately absent.
 AMAZON_SLUG = {"Vital Bull": "bull", "Beef Liver": "liver", "Boneflex": "boneflex", "Vital Belle": "belle", "Vital Flow": "flow"}
 
-
-# ---------------------------------------------------------------------------------------------------------------- the warehouse connection
-
-class _AuthRejected(Exception):
-    """The warehouse refused the credential (expired or revoked): internal signal to mint a new one once."""
-
-
-def _pg_connect(dsn: str, timeout_ms: int):
-    import psycopg
-    conn = psycopg.connect(dsn, connect_timeout=20, autocommit=True)
-    conn.execute("SET default_transaction_read_only = on")
-    conn.execute("SELECT set_config('statement_timeout', %s, false)", (str(int(timeout_ms)),))
-    return conn
+RETRY_REFUSALS = {                                   # refusal code -> backoff seconds per attempt (the last value repeats); bounded by MAX_REFUSAL_TRIES
+    "rate_limited": (15, 30, 60), "too_many_running": (10, 20, 30), "busy": (60,)}
+MAX_REFUSAL_TRIES = 8
+POLL_DELAYS = (1, 2, 3, 5, 5, 8, 10)                 # seconds between get_query polls; the last value repeats
+POLL_SLACK_S = 180                                   # wait this long beyond the statement timeout the server reports before giving up
+DEFAULT_STATEMENT_TIMEOUT_S = 600
+MAX_PAGE_SHRINKS = 5
 
 
-def _clean(e: BaseException, dsn: str) -> str:
-    """An error message with the credential removed: the whole connection string, its user and password, then the generic scrub patterns."""
-    s = f"{type(e).__name__}: {e}"
-    try:
-        from urllib.parse import urlparse
-        u = urlparse(dsn)
-        for part in (dsn, u.password, u.username):
-            if part and len(part) > 3:
-                s = s.replace(part, "***")
-    except ValueError:
-        pass
-    return scrub(s, 220)
+# ---------------------------------------------------------------------------------------------------------------- statement rendering
+
+_PARAM = re.compile(r"%(?:%|\((\w+)\)s)")
+_BAD_PCT = re.compile(r"%(?!\(\w+\)s)")            # searched in the text with every `%%` removed
+
+
+def literal(v: Any) -> str:
+    """One Python value as a SQL literal that is safe whatever standard_conforming_strings says (backslashes force the E'' form)."""
+    if v is None:
+        return "NULL"
+    if isinstance(v, bool):
+        return "TRUE" if v else "FALSE"
+    if isinstance(v, int):
+        return str(int(v))
+    if isinstance(v, float):
+        if v != v or v in (float("inf"), float("-inf")):
+            return "'" + ("NaN" if v != v else ("Infinity" if v > 0 else "-Infinity")) + "'::float8"
+        return repr(v)
+    if isinstance(v, decimal.Decimal):
+        if not v.is_finite():
+            return "'NaN'::numeric"
+        return format(v, "f")
+    if isinstance(v, str):
+        if "\x00" in v:
+            raise FeedError("expandfi: a query parameter contains a NUL character")
+        if "\\" in v:
+            return "E'" + v.replace("\\", "\\\\").replace("'", "''") + "'"
+        return "'" + v.replace("'", "''") + "'"
+    if isinstance(v, dt.datetime):                                     # before date: datetime is a date
+        return f"TIMESTAMPTZ '{v.isoformat()}'" if v.tzinfo else f"TIMESTAMP '{v.isoformat()}'"
+    if isinstance(v, dt.date):
+        return f"DATE '{v.isoformat()}'"
+    if isinstance(v, uuid.UUID):
+        return f"'{v}'::uuid"
+    if isinstance(v, (list, tuple)):
+        return "'{}'" if not v else "ARRAY[" + ", ".join(literal(x) for x in v) + "]"
+    if isinstance(v, sql.Composable):
+        return v.as_string()
+    raise FeedError(f"expandfi: cannot render a {type(v).__name__} as a SQL literal")
+
+
+def render_sql(stmt: str | sql.Composable, params: Any = None) -> str:
+    """The statement with its parameters inlined. params None: the text is sent as is (psycopg leaves `%` alone then); a mapping: every `%(name)s` is replaced
+    by its literal and `%%` becomes `%`, as psycopg would do it; anything else with a `%` raises."""
+    text = stmt.as_string() if isinstance(stmt, sql.Composable) else stmt
+    if params is None:
+        return text
+    if not isinstance(params, dict):
+        raise FeedError("expandfi: query parameters must be a mapping of named parameters")
+    if _BAD_PCT.search(text.replace("%%", "")):
+        raise FeedError("expandfi: the statement holds a '%' that is neither '%%' nor a named parameter")
+
+    def sub(m: re.Match) -> str:
+        if m.group(1) is None:
+            return "%"
+        if m.group(1) not in params:
+            raise FeedError(f"expandfi: no value for parameter {m.group(1)}")
+        return literal(params[m.group(1)])
+    return _PARAM.sub(sub, text)
+
+
+# ---------------------------------------------------------------------------------------------------------------- results and typing
+
+@dataclasses.dataclass
+class RawResult:
+    """What the server returned for one statement: output column names and every value as Postgres text (None = NULL)."""
+    columns: list[str]
+    rows: list[list[str | None]]
+    truncated: bool = False
+
+
+class Transport(Protocol):
+    def run(self, sql_text: str) -> RawResult: ...
+
+
+def _loader_for(oid: int):
+    from psycopg import adapters, pq
+    cls = adapters.get_loader(oid, pq.Format.TEXT)
+    return cls(oid, None) if cls else None
+
+
+def coerce_rows(raw: list[list[str | None]], oids: list[int]) -> list[tuple]:
+    """Text rows -> tuples of the Python types psycopg returns for these type OIDs (unknown types stay str)."""
+    loaders = [_loader_for(o) for o in oids]
+    out = []
+    for r in raw:
+        if len(r) != len(oids):
+            raise FeedError(f"expandfi: a result row has {len(r)} values for {len(oids)} columns")
+        try:
+            out.append(tuple(None if v is None else (ld.load(v.encode()) if ld else v) for v, ld in zip(r, loaders)))
+        except Exception as e:                                                       # noqa: BLE001
+            raise FeedError(scrub(f"expandfi: a result value could not be read as its column type ({type(e).__name__}: {e})", 200)) from None
+    return out
+
+
+def type_probe_sql(sql_text: str, ncols: int) -> str:
+    """One row holding the type OID of each output column of the statement. The statement sits on the null-extended side of a constant-false LEFT JOIN, which
+    Postgres replaces by an empty relation without running it; the column alias list names the columns by position, so duplicate or odd names do not matter."""
+    body = sql_text.strip().rstrip(";")
+    names = [f"c{i}" for i in range(ncols)]
+    sel = ", ".join(f"pg_typeof(q.{n})::oid::int4" for n in names)
+    return f"SELECT {sel} FROM (SELECT 1) AS one LEFT JOIN ({body}) AS q({', '.join(names)}) ON false"
 
 
 class Warehouse:
-    """Read-only SQL against the ExpandFi warehouse with a credential held in memory. One connection per query (as the desktop `exq.py` does); when the
-    warehouse rejects the credential once (30-minute lifetime) a new one is minted and the query retried; a second rejection raises AuthError."""
+    """Read-only SQL against the ExpandFi warehouse (merchant 1452) through a Transport. `query` returns list[tuple] typed like psycopg's own results."""
 
-    def __init__(self, dsn: str, remint: Callable[[], str] | None = None, connect: Callable[[str, int], Any] = _pg_connect,
-                 sleep: Callable[[float], None] = lambda s: None):
-        self._dsn, self._remint, self._connect, self._sleep = dsn, remint, connect, sleep
+    def __init__(self, transport: Transport, sleep: Callable[[float], None] = lambda s: None):
+        self._t, self._sleep = transport, sleep
         self.queries = 0
+        self._types: dict[tuple, list[int]] = {}
 
-    def _run(self, stmt: str, params: Any, timeout_ms: int) -> list[tuple]:
-        import psycopg
-        try:
-            conn = self._connect(self._dsn, timeout_ms)
-        except psycopg.OperationalError as e:
-            msg = str(e).lower()
-            if "authentication failed" in msg or "password" in msg or "expired" in msg or "role" in msg:
-                raise _AuthRejected from None
-            raise FeedError(f"expandfi warehouse: cannot connect ({_clean(e, self._dsn)})") from None
-        try:
-            return [tuple(r) for r in conn.execute(stmt, params).fetchall()]
-        except psycopg.errors.QueryCanceled:
-            raise FeedError(f"expandfi warehouse: query exceeded {timeout_ms // 1000}s") from None
-        except psycopg.Error as e:
-            raise FeedError(f"expandfi warehouse: {_clean(e, self._dsn)}") from None
-        finally:
-            try:
-                conn.close()
-            except Exception:                                                       # noqa: BLE001
-                pass
+    def _oids(self, key: str, sql_text: str, columns: list[str]) -> list[int]:
+        k = (key, len(columns))
+        if k not in self._types:
+            self.queries += 1
+            probe = self._t.run(type_probe_sql(sql_text, len(columns)))
+            if probe.truncated or len(probe.rows) != 1 or len(probe.rows[0]) != len(columns) or any(v is None for v in probe.rows[0]):
+                raise FeedError("expandfi: the column types of the result could not be determined")
+            self._types[k] = [int(v) for v in probe.rows[0]]
+        return self._types[k]
 
-    def query(self, stmt: str, params: Any = None, timeout_ms: int = QUERY_TIMEOUT_MS) -> list[tuple]:
+    def _paged(self, sql_text: str, first: RawResult) -> RawResult:
+        """The statement was cut at a server cap: fetch it again as ORDER BY 1..N LIMIT/OFFSET pages (deterministic, whole rows) and stitch them."""
+        n = len(first.columns)
+        body = sql_text.strip().rstrip(";")
+        order = ", ".join(str(i + 1) for i in range(n))
+        size, shrinks, offset, rows = max(1, int(len(first.rows) * 0.8)), 0, 0, []
+        while True:
+            page = self._t.run(f"SELECT * FROM ({body}) AS p ORDER BY {order} LIMIT {size} OFFSET {offset}")
+            self.queries += 1
+            if page.truncated:
+                shrinks += 1
+                if shrinks > MAX_PAGE_SHRINKS or size <= 1:
+                    raise FeedError("expandfi: the result is too large to page within the server's caps; narrow the window")
+                size = max(1, size // 2)
+                continue
+            rows += page.rows
+            if len(page.rows) < size:
+                return RawResult(first.columns, rows)
+            offset += size
+
+    def query(self, stmt: str | sql.Composable, params: Any = None) -> list[tuple]:
+        key = stmt.as_string() if isinstance(stmt, sql.Composable) else stmt
+        sql_text = render_sql(stmt, params)
         self.queries += 1
+        res = self._t.run(sql_text)
+        if res.truncated:
+            res = self._paged(sql_text, res)
+        if not res.rows:
+            return []
+        return coerce_rows(res.rows, self._oids(key, sql_text, res.columns))
+
+
+# ---------------------------------------------------------------------------------------------------------------- MCP transport (run_query / get_query / download_query_result)
+
+def _refusal(text: str) -> str | None:
+    t = (text or "").lower()
+    return next((c for c in RETRY_REFUSALS if c in t), None)
+
+
+class McpTransport:
+    """Runs one statement at a time through the ExpandFi MCP. `relogin` returns a new, initialized McpClient with a fresh access token (called at most once per
+    request when the token is rejected)."""
+
+    def __init__(self, ctx: Ctx, mcp: Any, relogin: Callable[[], Any] | None = None, merchant_id: int = auth.MERCHANT_ID):
+        self.ctx, self.mcp, self._relogin, self.merchant_id = ctx, mcp, relogin, merchant_id
+        self.limits: dict = {}
+
+    def _call(self, name: str, args: dict) -> Any:
         try:
-            return self._run(stmt, params, timeout_ms)
-        except _AuthRejected:
-            if not self._remint:
-                raise AuthError("expandfi warehouse: the credential was rejected") from None
-        log("expandfi: warehouse credential rejected, minting a new one")
-        self._dsn = self._remint()
-        try:
-            return self._run(stmt, params, timeout_ms)
-        except _AuthRejected:
-            raise AuthError("expandfi warehouse: the credential was rejected twice") from None
+            return self.mcp.call_tool(name, args)
+        except AuthError:
+            if self._relogin is None:
+                raise
+            log("expandfi: access token rejected mid-run, refreshing once")
+            self.mcp = self._relogin()
+            return self.mcp.call_tool(name, args)                                    # a second rejection propagates as AuthError
+
+    def _start(self, sql_text: str) -> int:
+        last = ""
+        for attempt in range(MAX_REFUSAL_TRIES):
+            try:
+                res = self._call("run_query", {"merchant_id": self.merchant_id, "sql": sql_text})
+                err = res.get("error") or res.get("refusal") if isinstance(res, dict) else None
+                text = err if isinstance(err, str) else (res if isinstance(res, str) else "")
+                if isinstance(res, dict) and res.get("query_id") is not None and not err:
+                    if isinstance(res.get("limits"), dict):
+                        self.limits = res["limits"]
+                    return int(res["query_id"])
+            except AuthError:
+                raise
+            except FeedError as e:
+                text = str(e)
+            code = _refusal(text)
+            if code is None:
+                raise FeedError(scrub(f"expandfi run_query: {text or 'no query_id returned'}", 240))
+            last = code
+            delays = RETRY_REFUSALS[code]
+            self.ctx.sleep(delays[min(attempt, len(delays) - 1)])
+        raise FeedError(f"expandfi run_query: gave up after {MAX_REFUSAL_TRIES} tries ({last})")
+
+    def _wait(self, qid: int) -> dict:
+        limit = int((self.limits.get("statement_timeout_seconds") or DEFAULT_STATEMENT_TIMEOUT_S)) + POLL_SLACK_S
+        waited, i = 0.0, 0
+        while True:
+            st = self._call("get_query", {"query_id": qid})
+            if not isinstance(st, dict):
+                raise FeedError("expandfi get_query: unreadable answer")
+            if isinstance(st.get("limits"), dict):
+                self.limits = st["limits"]
+            status = st.get("status")
+            if status == "ready":
+                return st
+            if status in ("failed", "cancelled", "expired"):
+                raise FeedError(scrub(f"expandfi query {status}: {st.get('error') or 'no detail'}", 240))
+            if status not in ("queued", "running"):
+                raise FeedError(f"expandfi get_query: unexpected status {status!r}")
+            if waited >= limit:
+                raise FeedError(f"expandfi: the query was still {status} after {int(waited)}s; gave up (it is not re-run)")
+            d = POLL_DELAYS[min(i, len(POLL_DELAYS) - 1)]
+            self.ctx.sleep(d)
+            waited += d
+            i += 1
+
+    def _download(self, qid: int, columns: list[str], expect: int | None) -> list[list[str | None]]:
+        last = ""
+        for _ in range(3):                                                           # the link is single-use: a failed fetch asks for a fresh one
+            info = self._call("download_query_result", {"query_id": qid})
+            url = info.get("url") if isinstance(info, dict) else None
+            if not url:
+                raise FeedError("expandfi download_query_result: no link returned")
+            try:
+                r = auth._sess(self.ctx).request("GET", url, timeout=300)
+            except Exception as e:                                                   # noqa: BLE001  (a network error text may hold the link)
+                last = type(e).__name__
+                continue
+            if r.status_code != 200:
+                last = f"HTTP {r.status_code}"
+                continue
+            try:
+                text = gzip.decompress(r.content).decode("utf-8")
+            except (OSError, EOFError, UnicodeDecodeError, AttributeError):
+                last = "unreadable file"
+                continue
+            csv.field_size_limit(max(int(self.limits.get("max_row_bytes") or 8_388_608), 1_000_000) * 2)
+            rdr = csv.reader(io.StringIO(text, newline=""), quoting=csv.QUOTE_NOTNULL)
+            head = next(rdr, None)
+            if head != columns:
+                raise FeedError("expandfi: the downloaded file's columns do not match the query's")
+            return [row for row in rdr]
+        raise FeedError(f"expandfi: the result file could not be downloaded ({last})")
+
+    def run(self, sql_text: str) -> RawResult:
+        qid = self._start(sql_text)
+        st = self._wait(qid)
+        columns = list(st.get("columns") or [])
+        expect = st.get("row_count")
+        if st.get("truncated"):
+            rows = st.get("preview") or [] if st.get("complete_inline") else self._download(qid, columns, expect)
+            return RawResult(columns, rows, truncated=True)
+        if st.get("complete_inline"):
+            rows = st.get("preview") or []
+        else:
+            rows = self._download(qid, columns, expect)
+        if expect is not None and len(rows) != int(expect):
+            raise FeedError(f"expandfi: the query reports {expect} rows but {len(rows)} were received; nothing used")
+        for r in rows:
+            if len(r) != len(columns):
+                raise FeedError("expandfi: a result row does not match the column list; nothing used")
+        return RawResult(columns, rows)
 
 
 def _refresh_lock(app, ctx: Ctx):
@@ -136,8 +361,8 @@ def _refresh_lock(app, ctx: Ctx):
     return _L()
 
 
-def _mint(ctx: Ctx) -> tuple[str, Any]:
-    """Stored login -> access token (one refresh, under the lock) -> MCP session -> a read-only warehouse connection string. -> (dsn, mcp client)."""
+def _login(ctx: Ctx) -> Any:
+    """Stored login -> access token (one refresh, under the lock) -> an initialized MCP client. The two freshness gate calls the server asks for come first."""
     import psycopg
     key, url = ctx.require("FEEDS_ENC_KEY"), ctx.require("DATABASE_URL")
     with psycopg.connect(url) as app:
@@ -145,11 +370,16 @@ def _mint(ctx: Ctx) -> tuple[str, Any]:
             tokens = auth.access_token(app, ctx, key)
     mcp = auth.McpClient(ctx, tokens.access_token)
     mcp.initialize()
-    return auth.mint_dsn(mcp, auth.MERCHANT_ID), mcp
+    for gate in ("get_docs_version", "get_skills_version"):
+        try:
+            mcp.call_tool(gate, {})
+        except FeedError:
+            pass                                                                     # advisory preconditions; run_query is what matters
+    return mcp
 
 
 def get_warehouse(ctx: Ctx) -> Warehouse:
-    """The run's warehouse: opened once (one token refresh, one minted credential) and shared by every ExpandFi feed through ctx.cache.
+    """The run's warehouse: opened once (one token refresh) and shared by every ExpandFi feed through ctx.cache.
     A failed login is remembered for the run, so the feeds after the first do not attempt another refresh of a token that was just rejected."""
     w = ctx.cache.get(CACHE_KEY)
     if w is None:
@@ -157,18 +387,11 @@ def get_warehouse(ctx: Ctx) -> Warehouse:
         if failed is not None:
             raise type(failed)(str(failed)) from None
         try:
-            dsn, mcp = _mint(ctx)
+            mcp = _login(ctx)
         except FeedError as e:
             ctx.cache[CACHE_KEY + ".failed"] = e
             raise
-
-        def remint() -> str:
-            try:
-                return auth.mint_dsn(mcp, auth.MERCHANT_ID)                        # the access token is good for about an hour
-            except AuthError:
-                new_dsn, _ = _mint(ctx)
-                return new_dsn
-        w = ctx.cache[CACHE_KEY] = Warehouse(dsn, remint=remint, sleep=ctx.sleep)
+        w = ctx.cache[CACHE_KEY] = Warehouse(McpTransport(ctx, mcp, relogin=lambda: _login(ctx)), sleep=ctx.sleep)
     return w
 
 

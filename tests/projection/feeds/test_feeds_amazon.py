@@ -14,6 +14,7 @@ from etl import feeds
 from etl.feeds import amazon_feeds as A
 from etl.feeds import expandfi_feeds as E
 from etl.feeds.common import FeedEmpty, FeedError, Span, make_ctx
+from feeds_helpers import LocalPgTransport
 
 D = dt.date
 SPAN = Span(D(2026, 11, 1), D(2026, 11, 7))
@@ -61,7 +62,7 @@ def wh(feeds_db):
     with psycopg.connect(feeds_db, autocommit=True) as c:
         c.execute(DDL)
     dsn = feeds_db + ("&" if "?" in feeds_db else "?") + "options=" + urllib.parse.quote("-c search_path=exwa")
-    yield E.Warehouse(dsn), feeds_db
+    yield E.Warehouse(LocalPgTransport(dsn)), feeds_db
     with psycopg.connect(feeds_db, autocommit=True) as c:
         c.execute("DROP SCHEMA IF EXISTS exwa CASCADE")
         for f in A.FEEDS:

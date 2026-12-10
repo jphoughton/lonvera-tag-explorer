@@ -1,4 +1,4 @@
-"""ExpandFi access: encryption, PKCE, OAuth grants, token rotation storage, MCP over HTTP (JSON and event-stream), credential minting, TCP check.
+"""ExpandFi access: encryption, PKCE, OAuth grants, token rotation storage, MCP over HTTP (JSON and event-stream).
 No network and no credential: a FakeSession plays ExpandFi; the login browser step is not exercised (Josh runs it)."""
 from __future__ import annotations
 
@@ -6,8 +6,6 @@ import base64
 import datetime as dt
 import hashlib
 import json
-import socket
-import threading
 
 import pytest
 
@@ -18,7 +16,6 @@ from feeds_helpers import FakeResponse, FakeSession
 NOW = dt.datetime(2026, 11, 3, 20, tzinfo=dt.timezone.utc)
 META = {"authorization_endpoint": "https://app.expandfi.com/mcp/oauth/authorize", "token_endpoint": "https://app.expandfi.com/mcp/oauth/token",
         "registration_endpoint": "https://app.expandfi.com/mcp/oauth/register"}
-DSN = "postgresql://ro_user_2026_11_0320_00_00:S3cretPassw0rd@db.example.internal:6543/tenant_1452"
 
 
 def ctx(session, **env):
@@ -121,7 +118,7 @@ def test_mcp_initialize_and_tool_call_over_json_and_sse():
 def test_mcp_errors_are_scrubbed_and_auth_is_not_retried():
     s = FakeSession().on(lambda c: c["json"].get("method") == "tools/call", FakeResponse(200, rpc(error={"message": "merchant not allowed"}), headers={"Content-Type": "application/json"}))
     with pytest.raises(FeedError, match="merchant not allowed"):
-        X.McpClient(ctx(s), "AT").call_tool("readonly_db_connection", {"merchant_id": 1})
+        X.McpClient(ctx(s), "AT").call_tool("run_query", {"merchant_id": 1, "sql": "SELECT 1"})
     s401 = FakeSession().on(lambda c: True, FakeResponse(401))
     with pytest.raises(AuthError):
         X.McpClient(ctx(s401), "AT").call_tool("x")
@@ -129,55 +126,6 @@ def test_mcp_errors_are_scrubbed_and_auth_is_not_retried():
     iserr = FakeSession().on(lambda c: True, FakeResponse(200, rpc({"isError": True, "content": [{"type": "text", "text": "boom"}]}), headers={"Content-Type": "application/json"}))
     with pytest.raises(FeedError, match="boom"):
         X.McpClient(ctx(iserr), "AT").call_tool("x")
-
-
-def test_find_dsn_in_any_shape_and_host_port():
-    assert X.find_dsn({"connection_string": DSN, "expires_at": "x"}) == DSN
-    assert X.find_dsn({"data": {"nested": [{"url": DSN}]}}) == DSN
-    assert X.find_dsn(f"Use this: {DSN} (30 minutes)") == DSN
-    with pytest.raises(FeedError):
-        X.find_dsn({"message": "none here"})
-    assert X.dsn_host_port(DSN) == ("db.example.internal", 6543)
-    assert X.dsn_host_port("postgresql://u:p@h/db") == ("h", 5432)
-
-
-def test_mint_dsn_runs_the_gate_calls_then_the_tool_and_falls_back_to_a_string_merchant_id():
-    seen = []
-
-    def call(c):
-        p = c["json"]["params"]
-        seen.append((p["name"], p["arguments"]))
-        if p["name"] == "readonly_db_connection" and isinstance(p["arguments"]["merchant_id"], int):
-            return FakeResponse(200, rpc(error={"message": "merchant_id must be a string"}), headers={"Content-Type": "application/json"})
-        return FakeResponse(200, rpc({"content": [{"type": "text", "text": json.dumps({"connection_string": DSN})}]}), headers={"Content-Type": "application/json"})
-    s = FakeSession().on(lambda c: c["json"].get("method") == "tools/call", call)
-    assert X.mint_dsn(X.McpClient(ctx(s), "AT"), 1452) == DSN
-    assert [n for n, _ in seen] == ["get_docs_version", "get_skills_version", "readonly_db_connection", "readonly_db_connection"]
-    assert seen[-1][1] == {"merchant_id": "1452"}
-
-
-def test_tcp_check_reports_open_and_closed_ports():
-    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
-    port = srv.getsockname()[1]
-    def accept():
-        try:
-            srv.accept()
-        except OSError:
-            pass
-    t = threading.Thread(target=accept, daemon=True); t.start()
-    ok, why, ms = X.tcp_check("127.0.0.1", port, 3)
-    assert ok and why == "connected"
-    srv.close()
-    ok, why, _ = X.tcp_check("127.0.0.1", port, 1)
-    assert not ok
-
-
-def test_cli_tcp_command(capsys):
-    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
-    port = srv.getsockname()[1]
-    assert X.main(["tcp", "127.0.0.1", str(port)]) == 0
-    assert "OK" in capsys.readouterr().out
-    srv.close()
 
 
 def test_railway_helpers_run_in_the_linked_directory_and_pass_the_value_on_stdin(monkeypatch):
