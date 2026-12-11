@@ -36,6 +36,8 @@ class Frame:
     meta_source: dict[date, str] = field(default_factory=dict)                   # day -> 'app' | 'sheet'
     last_day: dict[str, date | None] = field(default_factory=dict)               # feed -> last day with data in the loaded range
     present: dict[str, set] = field(default_factory=dict)                        # feed -> the days that have a row (ratios across feeds use the days both have)
+    units: dict[tuple[str, str], dict[date, float]] = field(default_factory=dict)   # (location, product) -> day -> units (the inventory demand module's daily units)
+    unit_cost: dict[str, float] = field(default_factory=dict)                    # product -> China unit cost, dollars (the inventory supply module's, scenario overlay applied)
 
     def day(self, d: date) -> dict:
         return self.days[d]
@@ -45,7 +47,7 @@ def _f(x) -> float:
     return float(x or 0)
 
 
-def load_frame(conn, start: date, end: date) -> Frame:
+def load_frame(conn, start: date, end: date, scn_params: dict | None = None) -> Frame:
     fr = Frame(start, end)
     for d in iter_days(start, end):
         fr.days[d] = defaultdict(float)
@@ -144,7 +146,24 @@ def load_frame(conn, start: date, end: date) -> Frame:
         slug = SLUG_OF_PRODUCT.get(r["product"])
         if slug:
             fr.preach[(r["grain"], r["period_key"], slug)] = _f(r["unique_outbound_clicks"])
+    _load_units(conn, fr, start, end, scn_params)
     return fr
+
+
+def _load_units(conn, fr: Frame, start: date, end: date, scn_params: dict | None) -> None:
+    """Daily units by location and product (`proj_units_daily`) and each product's China unit cost, for the unit-based cost of goods rows. A database without the
+    inventory tables leaves both empty (the pacing table then falls back to the plan-share estimate). `present['units_<location>']` = the days that have a row."""
+    try:
+        with conn.transaction():
+            urows = rows(conn, "SELECT location, product, day, units FROM proj_units_daily WHERE day BETWEEN %s AND %s", (start, end))
+            from ..inventory_supply import loaders, overlay
+            costs = overlay.apply_overlay(loaders.load_base(conn), scn_params).product_costs
+    except Exception:                                                        # noqa: BLE001  (inventory tables not migrated: the rows keep the plan-share estimate)
+        return
+    for r in urows:
+        fr.units.setdefault((r["location"], r["product"]), {})[r["day"]] = _f(r["units"])
+        fr.present.setdefault("units_" + r["location"], set()).add(r["day"])
+    fr.unit_cost = {p: float(pc.china_unit_cost) for p, pc in costs.items()}
 
 
 def period_key_for(grain: str, d: date) -> str:

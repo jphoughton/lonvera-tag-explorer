@@ -196,3 +196,42 @@ def test_old_keys_other_modules_read_reconcile_with_the_new_lines(client, vdb, c
     # financing: the loaded variable-cost rate resolves from the legacy lines
     info = fin_model.loaded_rate_info(fin_params.effective({}), pnl)
     assert info["rate"] is not None and not info["missing"] and info["parts"]
+
+
+def test_new_chart_product_cost_lines_come_from_units_times_china_cost(client, vdb, clean_qb):
+    """5010 / 5020 month to date = sum of daily units x the product's China unit cost (revamp + international for Shopify, Amazon for Amazon), the plan goal is untouched
+    and the cost of goods total is the sum of its lines."""
+    import psycopg
+    load_books(vdb)
+    slug = to_new_chart(client)
+    _, pnl = engine_pnl(vdb, slug)
+    nov = date(2026, 11, 1)
+    products = ("bull", "liver", "boneflex", "belle")
+    with psycopg.connect(vdb) as c:
+        c.execute("DELETE FROM proj_units_daily WHERE day BETWEEN '2026-11-01' AND '2026-11-30'")
+        for loc, k in (("revamp", 1.0), ("intl", 0.4), ("amazon", 0.1)):
+            for d in range(1, 31):
+                for prod, base in (("bull", 300), ("liver", 250), ("boneflex", 120), ("belle", 20)):
+                    c.execute("INSERT INTO proj_units_daily (location, product, day, units, source) VALUES (%s,%s,%s,%s,'test')",
+                              (loc, prod, date(2026, 11, d), round(base * k + d, 2)))
+    try:
+        body = client.get(f"{M}/pacing/month", query_string={"scenario": slug}).get_json()
+        pm = {r["key"]: r for r in body["rows"]}
+        thru = date.fromisoformat(body["data_through"])
+        got = client.get(f"{M}/inventory-supply/vendors", query_string={"scenario": slug}).get_json()["product_costs"]
+        cost = {r["product"]: r["china_unit_cost"] for r in got if r["product"] in products}
+
+        def want(locs):
+            return sum((round(base * k + d, 2)) * cost[prod] for loc, k in (("revamp", 1.0), ("intl", 0.4), ("amazon", 0.1)) if loc in locs
+                       for d in range(1, thru.day + 1) for prod, base in (("bull", 300), ("liver", 250), ("boneflex", 120), ("belle", 20)))
+        assert pm["qb_cogs_shopify"]["mtd"] == pytest.approx(want(("revamp", "intl")), rel=1e-9)
+        assert pm["qb_cogs_amazon"]["mtd"] == pytest.approx(want(("amazon",)), rel=1e-9)
+        assert pm["qb_cogs_shopify"]["label"] == "5020 Shopify cost of goods (units)" and pm["qb_cogs_amazon"]["label"] == "5010 Amazon cost of goods (units)"
+        assert pm["qb_cogs_shopify"]["goal"] == pytest.approx(pnl.lines["cogs_shopify"][nov]) and pm["qb_cogs_amazon"]["goal"] == pytest.approx(pnl.lines["cogs_amazon"][nov])
+        assert pm["qb_cogs_shopify"]["projection"] == pytest.approx(pm["qb_cogs_shopify"]["mtd"] / body["days_elapsed"] * body["days_in_month"])
+        kids = [r for r in pm.values() if r["key"].startswith("qb_") and r["group"] == "COST OF GOODS SOLD"]
+        assert pm["cogs"]["mtd"] == pytest.approx(sum(r["mtd"] for r in kids)) and pm["cogs"]["goal"] == pytest.approx(pnl.lines["total_cogs"][nov])
+        assert pm["cogs"]["projection"] == pytest.approx(sum(r["projection"] for r in kids))
+    finally:
+        with psycopg.connect(vdb) as c:
+            c.execute("DELETE FROM proj_units_daily WHERE source = 'test'")

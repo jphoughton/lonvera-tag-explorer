@@ -61,7 +61,7 @@ def load_inputs(conn, scn=None) -> PacingInputs:
     full = os.environ.get(FULL_ENV, "") not in ("", "0")
     if full:
         start = date(2024, 12, 30)
-    return PacingInputs(today, month, feeds.load_frame(conn, start, thr), full, feeds.cpa_reference(conn, getattr(scn, "params", None), L.cpa_window_days, today))
+    return PacingInputs(today, month, feeds.load_frame(conn, start, thr, getattr(scn, "params", None)), full, feeds.cpa_reference(conn, getattr(scn, "params", None), L.cpa_window_days, today))
 
 
 def automated_columns(summary: dict) -> dict[str, list]:

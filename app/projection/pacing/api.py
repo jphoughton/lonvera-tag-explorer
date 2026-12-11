@@ -125,10 +125,10 @@ def _nc_hourly_entry(conn) -> list[dict]:
     return [{"feed": "nc_hourly", "label": "New-customer revenue by hour (ExpandFi)", "cadence": "daily", "data_through": last, "stale_after_days": nc_curve.STALE_AFTER_DAYS}]
 
 
-def _load_month_frame(conn, month: date, today: date, L: lv.Levers):
+def _load_month_frame(conn, month: date, today: date, L: lv.Levers, scn_params: dict | None = None):
     thr = periods.data_through(today, L.data_lag_days)
     back = max(L.last_days, L.cpa_window_days, 7) - 1
-    return feeds.load_frame(conn, min(month, thr - timedelta(days=back)), max(min(periods.month_end(month), thr), min(month, thr)))
+    return feeds.load_frame(conn, min(month, thr - timedelta(days=back)), max(min(periods.month_end(month), thr), min(month, thr)), scn_params)
 
 
 def _amazon_arg() -> bool:
@@ -176,7 +176,7 @@ def get_month():
     today, res, book, conn = _setup()
     L = book.levers
     month = _month_arg(today, L)
-    fr = _load_month_frame(conn, month, today, L)
+    fr = _load_month_frame(conn, month, today, L, res.scenario.params)
     cohorts = res.results.get("cohorts")
     scn = res.scenario
     ref = feeds.cpa_reference(conn, scn.params, L.cpa_window_days, today)
@@ -208,7 +208,7 @@ def get_snapshot():
     today, res, book, conn = _setup()
     L = book.levers
     month = _month_arg(today, L)
-    fr = _load_month_frame(conn, month, today, L)
+    fr = _load_month_frame(conn, month, today, L, res.scenario.params)
     out = _with_amazon(conn, fr, month, today, L, _amazon_arg(),
                        lambda f: month_mod.snapshot_month(f, month, today, book, res.results.get("cohorts"), res.scenario.params, res.actual_through))
     out["months"] = _month_options(today, L)

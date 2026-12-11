@@ -224,6 +224,62 @@ def _qb_rate_amt(c: Ctx, key: str, income: Amt) -> Amt:
     return Amt(income.mtd * rate, income.l7 * rate, goal)
 
 
+UNIT_COGS = {"cogs_shopify": ("revamp", "intl"), "cogs_amazon": ("amazon",)}      # qb2026 product cost lines worked out from units shipped x China unit cost
+
+
+@dataclass
+class UnitCogs:
+    """Month-to-date product cost from units: `amt` over the days loaded; `roll` the same pace carried to every elapsed day (what the subtotals add)."""
+    amt: Amt
+    roll: Amt
+    days: int
+    thru: date
+    units: float
+
+
+def unit_cogs(c: Ctx, key: str) -> UnitCogs | None:
+    """Sum over the month's days (through the last complete day) and products of units x the product's China unit cost, for the locations behind `key`.
+    A day counts only when every location behind the line has units for it; the month stops at the last such day (a missing day is not loaded, never zero).
+    None when there are no units or costs at all (the line then keeps the plan-share estimate)."""
+    fr, locs = c.fr, UNIT_COGS.get(key)
+    if fr is None or c.thr is None or not locs or not fr.unit_cost or not c.elapsed:
+        return None
+    have = [fr.present.get("units_" + l) for l in locs]
+    if not all(have):
+        return None
+    loaded = [d for d in iter_days(c.month, c.thr) if all(d in h for h in have)]
+    if not loaded:
+        return None
+    cost_of: dict[date, float] = defaultdict(float)
+    units_of: dict[date, float] = defaultdict(float)
+    for (loc, prod), byday in fr.units.items():
+        if loc in locs and prod in fr.unit_cost:
+            for d, u in byday.items():
+                cost_of[d] += u * fr.unit_cost[prod]
+                units_of[d] += u
+    mtd = sum(cost_of[d] for d in loaded)
+    last = [d for d in (c.thr - timedelta(days=k) for k in range(c.levers.last_days)) if d in set(loaded)]
+    l7 = sum(cost_of[d] for d in last) / len(last) if last else 0.0
+    goal = _qb_goal(c, key)
+    n = len(loaded)
+    return UnitCogs(Amt(mtd, l7, goal), Amt(mtd / n * c.elapsed, l7, goal), n, max(loaded), sum(units_of[d] for d in loaded))
+
+
+def unit_cogs_row(c: Ctx, spec: Spec, u: UnitCogs) -> dict:
+    """The row of a unit-based cost line: the projection is the pace over the days loaded carried to the whole month; the goal stays the plan's."""
+    a = u.amt
+    proj = a.mtd / u.days * c.dim
+    should = a.goal * c.frac if a.goal is not None else None
+    left = c.dim - u.days
+    needed = (a.goal - a.mtd) / left if a.goal is not None and left > 0 else None
+    row = _row(spec, a.mtd, a.l7, a.goal, proj, should, needed, c.levers)
+    row["units_thru"] = u.thru.isoformat()
+    row["units_mtd"] = u.units
+    row["note"] = (f"Units shipped x China unit cost, {u.units:,.0f} units through {u.thru.strftime('%b')} {u.thru.day}"
+                   + ("" if u.days == c.elapsed else f" ({u.days} of {c.elapsed} days loaded)") + ". Goal: the plan's percent of total income.")
+    return row
+
+
 def build_rows(c: Ctx) -> list[dict]:
     """Every metric row of the month pacing table, in sheet order."""
     bk = c.book
@@ -266,9 +322,17 @@ def build_rows(c: Ctx) -> list[dict]:
         adv = adv + axon
         adv.goal = _qb_goal(c, "marketing_media_total")
         qcl = {k: _qb_rate_amt(c, k, total) for k in QB_COGS_LINES + QB_OPEX_LINES}
+        ucg = {k: unit_cogs(c, k) for k in UNIT_COGS}
+        qcl_pace = dict(qcl)                  # product cost from units shipped: the rows show the days loaded; EBITDA carries that pace to every elapsed day
+        for k, u in ucg.items():
+            if u is not None:
+                qcl[k] = u.amt
+                qcl_pace[k] = u.roll
         cogs_total = Amt(0.0, 0.0, 0.0)
+        cogs_pace = Amt(0.0, 0.0, 0.0)
         for k in QB_COGS_LINES:
             cogs_total = cogs_total + qcl[k]
+            cogs_pace = cogs_pace + qcl_pace[k]
         opex = Amt(0.0, 0.0, 0.0)
         for k in QB_OPEX_LINES:
             opex = opex + qcl[k]
@@ -276,11 +340,12 @@ def build_rows(c: Ctx) -> list[dict]:
         cl = {ln.key: line_amt(c, ln.key, dr) for ln in bk.lines_()}
         fees = cl["amazon_fees_var"] + cl["amazon_fees_fixed"]
         cogs_total = fees + cl["cogs_direct"] + cl["fulfillment"] + cl["inbound"] + cl["payment"]
+        cogs_pace = cogs_total
         mkt = cl["mkt_fixed"] + cl["mkt_software"]
         ovh = cl["ovh_fixed"] + cl["ovh_dtc"] + cl["ovh_total"]
         opex = mkt + cl["other_biz"] + cl["headcount"] + ovh
     below_goal = bk.below_ebitda(m)
-    ebitda = total - cogs_total - adv - opex
+    ebitda = total - cogs_pace - adv - opex
     ebitda.goal = bk.ebitda_goal(m)
     below = plan_amt(c, below_goal)
     noi = ebitda - below
@@ -319,11 +384,23 @@ def build_rows(c: Ctx) -> list[dict]:
     add(_proj_only(c, S_("refunds", "Refunds (actual)", "REVENUE", "money", None, 1, "memo", "Shopify refunds so far. The plan's revenue does not deduct refunds."),
                    base_amt(c, "o_refunds", None)))
 
-    add(amount_row(c, S_("cogs", "Cost of goods sold", "COST OF GOODS SOLD", "money", "down", 0, "subtotal",
-                         "Each line: plan percent of total income x total income so far (est.)" if qb else ""), cogs_total))
+    cogs_row = amount_row(c, S_("cogs", "Cost of goods sold", "COST OF GOODS SOLD", "money", "down", 0, "subtotal",
+                                "Each line: plan percent of total income x total income so far (est.); the two product cost lines come from units shipped x China unit cost"
+                                if qb else ""), cogs_total)
+    add(cogs_row)
     if qb:
         for k in QB_COGS_LINES:
-            add(amount_row(c, S_("qb_" + k, _qb_label(k) + " (est.)", "COST OF GOODS SOLD", "money", "down", 1), qcl[k]))
+            u = ucg.get(k)
+            if u is not None:
+                add(unit_cogs_row(c, S_("qb_" + k, _qb_label(k) + " (units)", "COST OF GOODS SOLD", "money", "down", 1), u))
+            else:
+                add(amount_row(c, S_("qb_" + k, _qb_label(k) + " (est.)", "COST OF GOODS SOLD", "money", "down", 1), qcl[k]))
+        if any(u is not None for u in ucg.values()):          # the subtotal's projection is its lines' projections (a unit line may have fewer days loaded)
+            kids = [r for r in rows if r["key"].startswith("qb_") and r["group"] == "COST OF GOODS SOLD"]
+            if all(r["projection"] is not None for r in kids):
+                cogs_row["projection"] = sum(r["projection"] for r in kids)
+                cogs_row["pacing"] = cogs_row["projection"] / cogs_row["goal"] if cogs_row["goal"] else None
+                cogs_row["status"] = _status(cogs_row["pacing"], "down", c.levers)
     else:
         add(amount_row(c, S_("amazon_fees", "Amazon fees", "COST OF GOODS SOLD", "money", "down", 1), fees))
         add(amount_row(c, S_("cogs_direct", "COGS (direct)", "COST OF GOODS SOLD", "money", "down", 1), cl["cogs_direct"]))
@@ -353,8 +430,8 @@ def build_rows(c: Ctx) -> list[dict]:
     add(amount_row(c, S_("ebitda", "EBITDA", "PROFIT", "money", "up", 0, "total"), ebitda))
     add(amount_row(c, S_("below_ebitda", "Items below EBITDA", "PROFIT", "money", None, 1, "memo", "Marketing influencers + uncategorized, plan"), below, plan_only=True))
     add(amount_row(c, S_("noi", "NOI", "PROFIT", "money", "up", 0, "total", "Net operating income"), noi))
-    cm_mtd = (total.mtd - cogs_total.mtd - adv.mtd) / total.mtd if total.mtd else None
-    cm_l7 = (total.l7 - cogs_total.l7 - adv.l7) / total.l7 if total.l7 else None
+    cm_mtd = (total.mtd - cogs_pace.mtd - adv.mtd) / total.mtd if total.mtd else None
+    cm_l7 = (total.l7 - cogs_pace.l7 - adv.l7) / total.l7 if total.l7 else None
     add(_row(S_("contribution_margin", "Contribution margin", "PROFIT", "pct1", None, 1, "ratio", "(Revenue - COGS - advertising) / revenue"), cm_mtd, cm_l7, None, None, None, None))
     need_ebitda = (ebitda.goal - ebitda.mtd) / c.remaining if ebitda.goal is not None and c.remaining > 0 else None
     add(_row(S_("required_daily_ebitda", "Required daily EBITDA, rest of month", "PROFIT", "money", None, 1, "memo"), None, None, None, None, None, need_ebitda))
