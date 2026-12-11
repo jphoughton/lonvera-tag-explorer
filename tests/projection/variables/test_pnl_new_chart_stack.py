@@ -147,9 +147,11 @@ def test_a_new_chart_scenario_feeds_every_other_module(client, vdb, clean_qb):
     # month to date: revenue is gross sales plus the two estimated income lines; every cost line without a feed is its plan share of that revenue
     tr = pm["total_rev"]
     assert tr["mtd"] == pytest.approx(pm["dtc_rev"]["mtd"] + pm["amazon_rev"]["mtd"] + pm["shipping_income"]["mtd"] + pm["refunds_discounts"]["mtd"])
-    for k in ("qb_cogs_shopify", "qb_threepl_services", "qb_pay_processing", "qb_insurance_exp", "qb_other_business", "ad_axon"):
+    for k in ("qb_cogs_shopify", "qb_threepl_services", "qb_pay_processing", "qb_bank_fees", "qb_other_business", "ad_axon"):
         assert pm[k]["mtd"] == pytest.approx(pm[k]["goal"] / tr["goal"] * tr["mtd"], rel=1e-9, abs=1e-6), k
     assert pm["cogs"]["mtd"] == pytest.approx(sum(r["mtd"] for k, r in pm.items() if k.startswith("qb_") and r["group"] == "COST OF GOODS SOLD"))
+    # agency, overhead and interest lines are held at the previous month's books (October), not a plan share of income
+    assert pm["qb_insurance_exp"]["projection"] == pytest.approx(pnl.lines["insurance_exp"][date(2026, 10, 1)]) and "Held at Oct" in pm["qb_insurance_exp"]["note"]
 
     # financing: operating cash before inventory = net operating income + the product cost the inventory buys replace
     fin = {r["key"]: r for r in snap["financing/table"][1]["rows"]}
