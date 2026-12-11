@@ -103,10 +103,13 @@ QB26_ACCOUNTS: list[tuple[str, float]] = [
     ("5010 Amazon COGS", 10_000.0), ("5020 Shopify COGS", 80_000.0), ("5030 TikTok COGS", 100.0),
     ("5310 3PL Services", 90_000.0), ("5320 FBA Fees", 12_000.0),
     ("5410 Adyen Fees", 25_000.0), ("5420 Amazon Fees", 18_000.0), ("5430 PayPal Fees", 12_000.0), ("5440 Shopify Fees", 9_000.0), ("5450 TikTok Fees", 50.0),
+    ("5500 Payment Processing", 1_500.0),
     ("6011 Creative Agency", 30_000.0), ("6012 Email Agency", 8_000.0),
-    ("6031 Amazon Ads", 20_000.0), ("6032 Facebook Ads", 300_000.0), ("6033 Google Ads", 10_000.0), ("6035 TikTok Ads", 50.0),
+    ("6031 Amazon Ads", 20_000.0), ("6032 Facebook Ads", 300_000.0), ("6033 Google Ads", 10_000.0), ("6035 TikTok Ads", 50.0), ("6036 Axon Ads", 700.0),
+    ("6040 Marketing Services", 4_000.0),
     ("6110 Accounting", 2_500.0), ("6115 Chargeback Management", 500.0), ("6120 Consulting", 12_000.0), ("6125 Customer Service", 8_000.0),
-    ("6135 Legal", 3_000.0), ("6145 Office Supplies", 2_000.0), ("6166 Marketing", 7_000.0), ("6167 Operations", 5_000.0), ("6170 Bank Fees", 400.0),
+    ("6130 Insurance", 900.0), ("6135 Legal", 3_000.0), ("6145 Office Supplies", 2_000.0), ("6166 Marketing", 7_000.0), ("6167 Operations", 5_000.0),
+    ("6170 Bank Fees", 400.0), ("6500 Other Business Expenses", 250.0),
     ("7000 Other Income", 300.0), ("8000 Interest Expense", 30_000.0),
 ]
 
@@ -115,13 +118,14 @@ def qb26_expected(factor: float = 1.0) -> dict[str, float]:
     a = {name.split(" ", 1)[0]: v * factor for name, v in QB26_ACCOUNTS}
     gross = a["4010"] + a["4020"] + a["4030"]
     total_income = gross + a["4200"] + a["4400"]
-    cogs = a["5010"] + a["5020"] + a["5030"] + a["5310"] + a["5320"] + a["5410"] + a["5420"] + a["5430"] + a["5440"] + a["5450"]
-    marketing = a["6011"] + a["6012"] + a["6031"] + a["6032"] + a["6033"] + a["6035"]
-    overhead = a["6110"] + a["6115"] + a["6120"] + a["6125"] + a["6135"] + a["6145"] + a["6166"] + a["6167"] + a["6170"]
-    noi = total_income - cogs - marketing - overhead
+    cogs = a["5010"] + a["5020"] + a["5030"] + a["5310"] + a["5320"] + a["5410"] + a["5420"] + a["5430"] + a["5440"] + a["5450"] + a["5500"]
+    marketing = a["6011"] + a["6012"] + a["6031"] + a["6032"] + a["6033"] + a["6035"] + a["6036"] + a["6040"]
+    overhead = a["6110"] + a["6115"] + a["6120"] + a["6125"] + a["6130"] + a["6135"] + a["6145"] + a["6166"] + a["6167"] + a["6170"]
+    other_business = a["6500"]
+    noi = total_income - cogs - marketing - overhead - other_business
     other = a["7000"] - a["8000"]
     return {"gross_sales": gross, "total_income": total_income, "total_cogs": cogs, "gross_profit": total_income - cogs, "marketing_total": marketing,
-            "overhead_total": overhead, "total_expenses": marketing + overhead, "noi": noi, "net_other_income": other, "net_income": noi + other}
+            "overhead_total": overhead, "total_expenses": marketing + overhead + other_business, "noi": noi, "net_other_income": other, "net_income": noi + other}
 
 
 def qb26_rows(labels: list[str], factors: list[float] | None = None, *, drop_codes: bool = False) -> list[list]:
@@ -162,16 +166,19 @@ def qb26_rows(labels: list[str], factors: list[float] | None = None, *, drop_cod
                    hdr("5300 Fulfillment"), acct("5310"), acct("5320"), tot("Total for 5300 Fulfillment", [qb26_expected_part(f, ("5310", "5320")) for f in factors]),
                    hdr("5400 Seller Fees"), acct("5410"), acct("5420"), acct("5430"), acct("5440"), acct("5450"),
                    tot("Total for 5400 Seller Fees", [qb26_expected_part(f, ("5410", "5420", "5430", "5440", "5450")) for f in factors]),
+                   acct("5500"),
                    tot("Total Cost of Goods Sold", [e["total_cogs"] for e in ex]), tot("Gross Profit", [e["gross_profit"] for e in ex]),
                    ["Expenses"], hdr("6000 Marketing"), hdr("6010 Marketing Agency"), acct("6011"), acct("6012"),
                    tot("Total for 6010 Marketing Agency", [qb26_expected_part(f, ("6011", "6012")) for f in factors]),
-                   hdr("6030 Marketing Media"), acct("6031"), acct("6032"), acct("6033"), acct("6035"),
-                   tot("Total for 6030 Marketing Media", [qb26_expected_part(f, ("6031", "6032", "6033", "6035")) for f in factors]),
+                   hdr("6030 Marketing Media"), acct("6031"), acct("6032"), acct("6033"), acct("6035"), acct("6036"),
+                   tot("Total for 6030 Marketing Media", [qb26_expected_part(f, ("6031", "6032", "6033", "6035", "6036")) for f in factors]),
+                   acct("6040"),
                    tot("Total for 6000 Marketing", [e["marketing_total"] for e in ex]),
-                   hdr("6100 Overhead Expenses"), acct("6110"), acct("6115"), acct("6120"), acct("6125"), acct("6135"), acct("6145"),
+                   hdr("6100 Overhead Expenses"), acct("6110"), acct("6115"), acct("6120"), acct("6125"), acct("6130"), acct("6135"), acct("6145"),
                    hdr("6165 Software & Apps"), acct("6166"), acct("6167"),
                    tot("Total for 6165 Software & Apps", [qb26_expected_part(f, ("6166", "6167")) for f in factors]),
                    acct("6170"), tot("Total for 6100 Overhead Expenses", [e["overhead_total"] for e in ex]),
+                   acct("6500"),
                    tot("Total Expenses", [e["total_expenses"] for e in ex]), tot("Net Operating Income", [e["noi"] for e in ex]),
                    ["Other Income"], acct("7000"), tot("Total Other Income", [qb26_expected_part(f, ("7000",)) for f in factors]),
                    ["Other Expenses"], hdr("Unrealized Gain or Loss"), acct("8000"), tot("Total Other Expenses", [qb26_expected_part(f, ("8000",)) for f in factors]),
@@ -186,10 +193,11 @@ def qb26_expected_part(factor: float, codes: tuple[str, ...]) -> float:
 
 
 def seed_qb2026(pg) -> None:
-    """The new chart's account map and driver structure, exactly as migration 283 seeds them (the test database cleaner empties those tables)."""
+    """The new chart's account map and driver structure, exactly as migrations 283 and 311 seed them (the test database cleaner empties those tables)."""
     from pathlib import Path
-    sql = (Path(__file__).resolve().parents[3] / "migrations" / "283_proj_pnl_qb2026.sql").read_text()
-    for stmt in sql.split(";\n"):
-        st = "\n".join(ln for ln in stmt.splitlines() if not ln.lstrip().startswith("--")).strip()
-        if st.startswith("INSERT INTO proj_pnl_qb_map") or st.startswith("INSERT INTO proj_pnl_drivers"):
-            pg.execute(st)
+    for name in ("283_proj_pnl_qb2026.sql", "311_proj_pnl_qb2026_pct_of_income.sql"):
+        sql = (Path(__file__).resolve().parents[3] / "migrations" / name).read_text()
+        for stmt in sql.split(";\n"):
+            st = "\n".join(ln for ln in stmt.splitlines() if not ln.lstrip().startswith("--")).strip()
+            if st.startswith(("INSERT INTO proj_pnl_qb_map", "INSERT INTO proj_pnl_drivers", "UPDATE proj_pnl_drivers")):
+                pg.execute(st)

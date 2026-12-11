@@ -27,7 +27,8 @@ CODE_KEY = {"4010": "amazon_sales", "4020": "dtc_sales", "4030": "tiktok_sales",
             "5430": "paypal_fees", "5440": "shopify_fees", "5450": "tiktok_fees", "6011": "creative_agency", "6012": "email_agency", "6031": "amazon_ads",
             "6032": "facebook_ads", "6033": "google_ads", "6035": "tiktok_ads", "6110": "accounting", "6115": "chargeback_management", "6120": "consulting",
             "6125": "customer_service", "6135": "legal", "6145": "office_supplies", "6166": "software_marketing", "6167": "software_operations",
-            "6170": "bank_fees", "7000": "other_income", "8000": "interest_expense"}
+            "6170": "bank_fees", "7000": "other_income", "8000": "interest_expense", "5500": "pay_processing", "6036": "axon_ads", "6040": "marketing_svcs",
+            "6130": "insurance_exp", "6500": "other_business"}
 NEW_MONTHS = [date(2026, m, 1) for m in range(1, 11)]
 ENDPOINTS = ("pnl/table", "pnl/drivers", "pnl/summary", "pnl/metrics", "pnl/ev", "pnl/compare", "pnl/checks", "pnl/qb-map", "pnl/freshness", "run",
              "pacing/month", "pacing/levers", "financing/table", "financing/cash", "financing/payback", "financing/debt", "modeler/state", "modeler/compare",
@@ -134,9 +135,21 @@ def test_a_new_chart_scenario_feeds_every_other_module(client, vdb, clean_qb):
     # pacing: the month's revenue and net operating income goals are the new chart's
     pm = {r["key"]: r for r in snap["pacing/month"][1]["rows"]}
     assert pm["total_rev"]["goal"] == pytest.approx(pnl.lines["total_income"][nov]) and pm["noi"]["goal"] == pytest.approx(pnl.lines["noi"][nov])
-    assert pm["sales_tax"]["label"] == "Shipping income, refunds and discounts"
+    assert "sales_tax" not in pm and pm["shipping_income"]["label"] == "Shipping income (est.)" and pm["refunds_discounts"]["label"] == "Refunds and discounts (est.)"
+    assert pm["shipping_income"]["goal"] == pytest.approx(pnl.lines["shipping_income"][nov]) and pm["refunds_discounts"]["goal"] == pytest.approx(pnl.lines["refunds_discounts"][nov])
     assert next(r for r in client.get(f"{M}/pacing/month", query_string={"scenario": "current"}).get_json()["rows"] if r["key"] == "sales_tax")["label"] == "Sales tax (est.)"
-    assert pm["cogs_direct"]["goal"] == pytest.approx(pnl.lines["cogs_product"][nov]) and pm["inbound"]["goal"] == 0.0
+    for gone in ("amazon_fees", "cogs_direct", "fulfillment", "inbound", "payment", "marketing_opex", "overhead"):
+        assert gone not in pm, gone
+    assert pm["cogs"]["goal"] == pytest.approx(pnl.lines["total_cogs"][nov]) and pm["qb_cogs_shopify"]["goal"] == pytest.approx(pnl.lines["cogs_shopify"][nov])
+    assert pm["qb_pay_processing"]["goal"] == pytest.approx(pnl.lines["pay_processing"][nov]) and pm["qb_threepl_services"]["label"].startswith("5310")
+    assert pm["advertising"]["goal"] == pytest.approx(pnl.lines["marketing_media_total"][nov]) and pm["ad_axon"]["goal"] == pytest.approx(pnl.lines["axon_ads"][nov])
+    assert pm["opex"]["goal"] == pytest.approx(pnl.lines["total_expenses"][nov] - pnl.lines["marketing_media_total"][nov])
+    # month to date: revenue is gross sales plus the two estimated income lines; every cost line without a feed is its plan share of that revenue
+    tr = pm["total_rev"]
+    assert tr["mtd"] == pytest.approx(pm["dtc_rev"]["mtd"] + pm["amazon_rev"]["mtd"] + pm["shipping_income"]["mtd"] + pm["refunds_discounts"]["mtd"])
+    for k in ("qb_cogs_shopify", "qb_threepl_services", "qb_pay_processing", "qb_insurance_exp", "qb_other_business", "ad_axon"):
+        assert pm[k]["mtd"] == pytest.approx(pm[k]["goal"] / tr["goal"] * tr["mtd"], rel=1e-9, abs=1e-6), k
+    assert pm["cogs"]["mtd"] == pytest.approx(sum(r["mtd"] for k, r in pm.items() if k.startswith("qb_") and r["group"] == "COST OF GOODS SOLD"))
 
     # financing: operating cash before inventory = net operating income + the product cost the inventory buys replace
     fin = {r["key"]: r for r in snap["financing/table"][1]["rows"]}

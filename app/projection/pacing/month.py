@@ -195,6 +195,35 @@ def _like(c: Ctx, feeds: tuple[str, ...]) -> tuple[Ctx, date | None, int, int] |
     return replace(c, mtd=mtd, l7=l7), (max(common) if common else None), len(common), len(month_days)
 
 
+# The new chart (qb2026): every cost line is a plan percent of total income, so month to date it is that percent x month-to-date total income (estimated;
+# the advertising lines with a live feed keep it). These are the lines the table shows under each heading, in account order.
+QB_COGS_LINES = ("cogs_amazon", "cogs_shopify", "cogs_tiktok", "threepl_services", "fba_fees", "adyen_fees", "amazon_fees", "paypal_fees", "shopify_fees",
+                 "tiktok_fees", "pay_processing")
+QB_OPEX_LINES = ("creative_agency", "email_agency", "marketing_svcs", "accounting", "chargeback_management", "consulting", "customer_service", "insurance_exp",
+                 "legal", "office_supplies", "software_marketing", "software_operations", "bank_fees", "other_business")
+
+
+def _is_qb(c: Ctx) -> bool:
+    return getattr(getattr(c.book, "pnl", None), "chart", "sheet") == "qb2026"
+
+
+def _qb_goal(c: Ctx, key: str) -> float:
+    return float(((getattr(c.book.pnl, "lines", None) or {}).get(key) or {}).get(c.month, 0.0) or 0.0)
+
+
+def _qb_label(key: str) -> str:
+    from ..pnl.charts import qb2026
+    return qb2026.LINE_KEYS[key].label
+
+
+def _qb_rate_amt(c: Ctx, key: str, income: Amt) -> Amt:
+    """A qb2026 line estimated at its plan share of total income: goal / the month's total-income goal x month-to-date total income."""
+    goal = _qb_goal(c, key)
+    ti = income.goal
+    rate = goal / ti if ti else 0.0
+    return Amt(income.mtd * rate, income.l7 * rate, goal)
+
+
 def build_rows(c: Ctx) -> list[dict]:
     """Every metric row of the month pacing table, in sheet order."""
     bk = c.book
@@ -204,8 +233,20 @@ def build_rows(c: Ctx) -> list[dict]:
     nc = base_amt(c, "o_nc_rev", g("nc_rev"))
     rep = base_amt(c, "o_rc_rev", g("repeat_rev"))
     amz = base_amt(c, "a_revenue", g("amazon_rev"))
-    tax_rate = bk.tax_rate(m)
-    tax = Amt(dtc.mtd * tax_rate, dtc.l7 * tax_rate, g("tax"))
+    qb = _is_qb(c)
+    if qb:        # shipping income and refunds and discounts are plan rates on gross sales, applied to the gross sales so far; revenue is total income
+        gross_goal = sum(_qb_goal(c, k) for k in ("dtc_sales", "amazon_sales", "tiktok_sales"))
+        gross = dtc + amz
+        ship = Amt(0.0, 0.0, _qb_goal(c, "shipping_income"))
+        refd = Amt(0.0, 0.0, _qb_goal(c, "refunds_discounts"))
+        for part, amt in (("shipping_income", ship), ("refunds_discounts", refd)):
+            rt = _qb_goal(c, part) / gross_goal if gross_goal else 0.0
+            amt.mtd, amt.l7 = gross.mtd * rt, gross.l7 * rt
+        tax = ship + refd
+        tax.goal = (ship.goal or 0.0) + (refd.goal or 0.0)
+    else:
+        tax_rate = bk.tax_rate(m)
+        tax = Amt(dtc.mtd * tax_rate, dtc.l7 * tax_rate, g("tax"))
     total = dtc + amz + tax
     total.goal = g("total_rev")
     dr = {"total_rev": total, "dtc_rev": dtc, "amazon_rev": amz}
@@ -220,12 +261,24 @@ def build_rows(c: Ctx) -> list[dict]:
     dtc_ad = meta + goog
     dtc_ad.goal = g("dtc_ad_spend")
 
-    cl = {ln.key: line_amt(c, ln.key, dr) for ln in bk.lines_()}
-    fees = cl["amazon_fees_var"] + cl["amazon_fees_fixed"]
-    cogs_total = fees + cl["cogs_direct"] + cl["fulfillment"] + cl["inbound"] + cl["payment"]
-    mkt = cl["mkt_fixed"] + cl["mkt_software"]
-    ovh = cl["ovh_fixed"] + cl["ovh_dtc"] + cl["ovh_total"]
-    opex = mkt + cl["other_biz"] + cl["headcount"] + ovh
+    if qb:
+        axon = _qb_rate_amt(c, "axon_ads", total)
+        adv = adv + axon
+        adv.goal = _qb_goal(c, "marketing_media_total")
+        qcl = {k: _qb_rate_amt(c, k, total) for k in QB_COGS_LINES + QB_OPEX_LINES}
+        cogs_total = Amt(0.0, 0.0, 0.0)
+        for k in QB_COGS_LINES:
+            cogs_total = cogs_total + qcl[k]
+        opex = Amt(0.0, 0.0, 0.0)
+        for k in QB_OPEX_LINES:
+            opex = opex + qcl[k]
+    else:
+        cl = {ln.key: line_amt(c, ln.key, dr) for ln in bk.lines_()}
+        fees = cl["amazon_fees_var"] + cl["amazon_fees_fixed"]
+        cogs_total = fees + cl["cogs_direct"] + cl["fulfillment"] + cl["inbound"] + cl["payment"]
+        mkt = cl["mkt_fixed"] + cl["mkt_software"]
+        ovh = cl["ovh_fixed"] + cl["ovh_dtc"] + cl["ovh_total"]
+        opex = mkt + cl["other_biz"] + cl["headcount"] + ovh
     below_goal = bk.below_ebitda(m)
     ebitda = total - cogs_total - adv - opex
     ebitda.goal = bk.ebitda_goal(m)
@@ -246,7 +299,8 @@ def build_rows(c: Ctx) -> list[dict]:
         cut = cuts[feeds]
         like = None if cut is None else (cut[0][nk], cut[0][dk], cut[1], cut[2], cut[3])
         return ratio_row(c, spec, num, den, 1.0, like)
-    add(amount_row(c, S_("total_rev", "Revenue", "REVENUE", "money", "up", 0, "subtotal", "DTC + Amazon + estimated sales tax (net of tax)"), total))
+    add(amount_row(c, S_("total_rev", "Revenue", "REVENUE", "money", "up", 0, "subtotal",
+                         "Total income: DTC + Amazon + shipping income (est.) + refunds and discounts (est.)" if qb else "DTC + Amazon + estimated sales tax (net of tax)"), total))
     add(amount_row(c, S_("dtc_rev", "DTC revenue", "REVENUE", "money", "up", 1, note="Shopify total revenue"), dtc))
     add(amount_row(c, S_("nc_rev", "DTC new-customer revenue", "REVENUE", "money", "up", 1), nc))
     add(amount_row(c, S_("repeat_rev", "DTC repeat revenue", "REVENUE", "money", "up", 1), rep))
@@ -255,32 +309,46 @@ def build_rows(c: Ctx) -> list[dict]:
     add(ratio_row(c, S_("dtc_nc_aov", "DTC NC AOV", "REVENUE", "money2", "up", 1, "ratio",
                         "New-customer revenue / new customers, month to date. Goal: the plan's new-customer revenue / the plan's new customers (the plan's AOV)."), nc, ncc))
     add(amount_row(c, S_("amazon_rev", "Amazon revenue", "REVENUE", "money", "up", 1), amz))
-    if getattr(getattr(c.book, "pnl", None), "chart", "sheet") == "qb2026":      # the new chart has no sales-tax line: this slot holds shipping income plus refunds and discounts
-        add(amount_row(c, S_("sales_tax", "Shipping income, refunds and discounts", "REVENUE", "money", None, 1, "memo",
-                             "Shipping income plus refunds and discounts (negative), as the new chart books them. No sales tax is deducted."), tax))
+    if qb:        # the new chart has no sales-tax line: shipping income and refunds and discounts, each estimated with the plan rate on the gross sales so far
+        add(amount_row(c, S_("shipping_income", "Shipping income (est.)", "REVENUE", "money", None, 1, "memo",
+                             "Plan rate on gross sales x gross sales so far (account 4200)"), ship))
+        add(amount_row(c, S_("refunds_discounts", "Refunds and discounts (est.)", "REVENUE", "money", None, 1, "memo",
+                             "Plan rate on gross sales x gross sales so far, negative (account 4400). No sales tax is deducted."), refd))
     else:
         add(amount_row(c, S_("sales_tax", "Sales tax (est.)", "REVENUE", "money", None, 1, "memo", "DTC revenue x the plan's sales-tax rate"), tax))
     add(_proj_only(c, S_("refunds", "Refunds (actual)", "REVENUE", "money", None, 1, "memo", "Shopify refunds so far. The plan's revenue does not deduct refunds."),
                    base_amt(c, "o_refunds", None)))
 
-    add(amount_row(c, S_("cogs", "Cost of goods sold", "COST OF GOODS SOLD", "money", "down", 0, "subtotal"), cogs_total))
-    add(amount_row(c, S_("amazon_fees", "Amazon fees", "COST OF GOODS SOLD", "money", "down", 1), fees))
-    add(amount_row(c, S_("cogs_direct", "COGS (direct)", "COST OF GOODS SOLD", "money", "down", 1), cl["cogs_direct"]))
-    add(amount_row(c, S_("fulfillment", "Fulfillment", "COST OF GOODS SOLD", "money", "down", 1), cl["fulfillment"]))
-    add(amount_row(c, S_("inbound", "Inbound shipping", "COST OF GOODS SOLD", "money", "down", 1), cl["inbound"]))
-    add(amount_row(c, S_("payment", "Payment processing", "COST OF GOODS SOLD", "money", "down", 1), cl["payment"]))
+    add(amount_row(c, S_("cogs", "Cost of goods sold", "COST OF GOODS SOLD", "money", "down", 0, "subtotal",
+                         "Each line: plan percent of total income x total income so far (est.)" if qb else ""), cogs_total))
+    if qb:
+        for k in QB_COGS_LINES:
+            add(amount_row(c, S_("qb_" + k, _qb_label(k) + " (est.)", "COST OF GOODS SOLD", "money", "down", 1), qcl[k]))
+    else:
+        add(amount_row(c, S_("amazon_fees", "Amazon fees", "COST OF GOODS SOLD", "money", "down", 1), fees))
+        add(amount_row(c, S_("cogs_direct", "COGS (direct)", "COST OF GOODS SOLD", "money", "down", 1), cl["cogs_direct"]))
+        add(amount_row(c, S_("fulfillment", "Fulfillment", "COST OF GOODS SOLD", "money", "down", 1), cl["fulfillment"]))
+        add(amount_row(c, S_("inbound", "Inbound shipping", "COST OF GOODS SOLD", "money", "down", 1), cl["inbound"]))
+        add(amount_row(c, S_("payment", "Payment processing", "COST OF GOODS SOLD", "money", "down", 1), cl["payment"]))
 
     add(amount_row(c, S_("advertising", "Advertising", "ADVERTISING", "money", "down", 0, "subtotal"), adv))
     add(amount_row(c, S_("ad_meta", "Meta", "ADVERTISING", "money", "down", 1), meta))
     add(amount_row(c, S_("ad_google", "Google", "ADVERTISING", "money", "down", 1), goog))
     add(amount_row(c, S_("ad_amazon", "Amazon", "ADVERTISING", "money", "down", 1), aads))
     add(amount_row(c, S_("ad_tiktok", "TikTok (plan)", "ADVERTISING", "money", None, 1, "memo", "No daily feed: the plan spread over the month"), tik, plan_only=True))
+    if qb:
+        add(amount_row(c, S_("ad_axon", _qb_label("axon_ads") + " (est.)", "ADVERTISING", "money", "down", 1, note="No daily feed: plan percent of total income x total income so far"), axon))
 
-    add(amount_row(c, S_("opex", "Other operating expenses", "OTHER OPERATING EXPENSES", "money", "down", 0, "subtotal"), opex))
-    add(amount_row(c, S_("marketing_opex", "Marketing opex", "OTHER OPERATING EXPENSES", "money", "down", 1), mkt))
-    add(amount_row(c, S_("other_business", "Other business", "OTHER OPERATING EXPENSES", "money", "down", 1), cl["other_biz"]))
-    add(amount_row(c, S_("headcount", "Headcount", "OTHER OPERATING EXPENSES", "money", None, 1, "memo", "Fixed monthly plan"), cl["headcount"], plan_only=True))
-    add(amount_row(c, S_("overhead", "Overhead", "OTHER OPERATING EXPENSES", "money", "down", 1), ovh))
+    add(amount_row(c, S_("opex", "Other operating expenses", "OTHER OPERATING EXPENSES", "money", "down", 0, "subtotal",
+                         "Each line: plan percent of total income x total income so far (est.)" if qb else ""), opex))
+    if qb:
+        for k in QB_OPEX_LINES:
+            add(amount_row(c, S_("qb_" + k, _qb_label(k) + " (est.)", "OTHER OPERATING EXPENSES", "money", "down", 1), qcl[k]))
+    else:
+        add(amount_row(c, S_("marketing_opex", "Marketing opex", "OTHER OPERATING EXPENSES", "money", "down", 1), mkt))
+        add(amount_row(c, S_("other_business", "Other business", "OTHER OPERATING EXPENSES", "money", "down", 1), cl["other_biz"]))
+        add(amount_row(c, S_("headcount", "Headcount", "OTHER OPERATING EXPENSES", "money", None, 1, "memo", "Fixed monthly plan"), cl["headcount"], plan_only=True))
+        add(amount_row(c, S_("overhead", "Overhead", "OTHER OPERATING EXPENSES", "money", "down", 1), ovh))
 
     add(amount_row(c, S_("ebitda", "EBITDA", "PROFIT", "money", "up", 0, "total"), ebitda))
     add(amount_row(c, S_("below_ebitda", "Items below EBITDA", "PROFIT", "money", None, 1, "memo", "Marketing influencers + uncategorized, plan"), below, plan_only=True))

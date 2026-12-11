@@ -114,7 +114,10 @@ def test_legacy_rollups_are_zero_in_new_format_months_and_hold_history_before():
     for k in ("legacy_income_adj", "legacy_cogs_other", "legacy_expenses_other"):
         assert val(q, k, OCT) == 0.0 and val(q, k, add_months(OCT, 1)) == 0.0
     assert val(q, "legacy_cogs_other", date(2026, 3, 1)) == 10_000.0                 # inbound shipping, which has no account in the new books
-    assert val(q, "legacy_expenses_other", date(2026, 3, 1)) == pytest.approx(500 + 5_000 + 15_000 + 1_000 + 600 + 8_000)
+    assert val(q, "legacy_expenses_other", date(2026, 3, 1)) == pytest.approx(500 + 15_000 + 8_000)      # bing, headcount, memberships: no account in the new books
+    # marketing services, insurance and the rest of other business expenses (miscellaneous, bank fees stay on their own account) now have accounts 6040, 6130, 6500
+    assert val(q, "marketing_svcs", date(2026, 3, 1)) == 5_000 and val(q, "insurance_exp", date(2026, 3, 1)) == 1_000
+    assert val(q, "other_business", date(2026, 3, 1)) == pytest.approx(600)
 
 
 # ---------------------------------------------------------------------------------------------------------------- old-format months
@@ -258,3 +261,68 @@ def test_the_sheet_chart_output_is_identical_with_and_without_qb_data():
 def test_chart_selection_reads_the_scenario_params():
     assert charts.chart_of(None) == "sheet" and charts.chart_of({}) == "sheet" and charts.chart_of({"chart": "sheet"}) == "sheet"
     assert charts.chart_of({"chart": "qb2026"}) == "qb2026" and charts.chart_of({"chart": "nonsense"}) == "sheet"
+
+
+# ---------------------------------------------------------------------------------------------------------------- plan percent of total income
+
+DEC, NOV = date(2026, 12, 1), date(2026, 11, 1)
+
+
+def pct_drivers() -> tuple[dict[str, list[dict]], dict[str, float]]:
+    """qb_drivers() plus, from Dec 2026, a typed percent of total income on every cost line and typed rates on gross sales for the two income lines."""
+    drv = qb_drivers()
+    for k in ("pay_processing", "axon_ads", "marketing_svcs", "insurance_exp", "other_business"):
+        drv[k] = [{"from": None, "mode": "books_mean"}]
+    rates: dict[str, float] = {}
+    for i, k in enumerate(Q.COST_DRIVEN):
+        rates[k] = round(0.002 + 0.0007 * i, 6)
+        drv[k] = drv[k] + [{"from": "2026-12-01", "mode": "rate", "base": "total_income", "rate_kind": "typed", "rate": rates[k]}]
+    for k, r in (("shipping_income", 0.008), ("refunds_discounts", -0.17)):
+        drv[k] = drv[k] + [{"from": "2026-12-01", "mode": "rate", "base": "gross_sales", "rate_kind": "typed", "rate": r}]
+    return drv, rates
+
+
+def test_forward_months_are_a_typed_percent_of_total_income():
+    drv, rates = pct_drivers()
+    _, q = both(qb_books({OCT: 1.0}), qb_drv=drv)
+    gross = sum(val(q, k, DEC) for k in ("dtc_sales", "amazon_sales", "tiktok_sales"))
+    assert val(q, "gross_sales", DEC) == pytest.approx(gross) and gross > 0
+    assert val(q, "shipping_income", DEC) == pytest.approx(0.008 * gross) and val(q, "refunds_discounts", DEC) == pytest.approx(-0.17 * gross)
+    ti = val(q, "total_income", DEC)
+    assert ti == pytest.approx(gross + 0.008 * gross - 0.17 * gross)
+    for k, r in rates.items():
+        assert val(q, k, DEC) == pytest.approx(r * ti, rel=1e-9), k              # no inflation on a percent of income
+        assert val(q, k, add_months(DEC, 7)) == pytest.approx(r * val(q, "total_income", add_months(DEC, 7)), rel=1e-9), k
+
+
+def test_ads_on_the_spend_plan_ignore_the_percents_and_noi_holds_the_five_new_accounts():
+    drv, rates = pct_drivers()
+    _, base = both(qb_books({OCT: 1.0}), qb_drv=qb_drivers())
+    _, q = both(qb_books({OCT: 1.0}), qb_drv=drv)
+    for k in Q.CHANNEL_KEYS:
+        assert val(q, k, DEC) == pytest.approx(val(base, k, DEC)) and val(q, k, DEC) > 0, k            # the typed spend plan feeds them
+    assert val(q, "facebook_pct", DEC) == pytest.approx(val(q, "facebook_ads", DEC) / val(q, "total_income", DEC))
+    # no sales-tax line: total income carries refunds and discounts only
+    assert val(q, "legacy_income_adj", DEC) == 0.0
+    new = ("pay_processing", "axon_ads", "marketing_svcs", "insurance_exp", "other_business")
+    assert all(val(q, k, DEC) > 0 for k in new)
+    exp = val(q, "total_cogs", DEC) + val(q, "marketing_total", DEC) + val(q, "overhead_total", DEC) + val(q, "other_business", DEC)
+    assert val(q, "total_expenses", DEC) + val(q, "total_cogs", DEC) == pytest.approx(exp)
+    assert val(q, "noi", DEC) == pytest.approx(val(q, "total_income", DEC) - val(q, "total_cogs", DEC) - val(q, "total_expenses", DEC))
+    assert val(q, "total_cogs", DEC) >= val(q, "pay_processing", DEC) and val(q, "marketing_total", DEC) >= val(q, "axon_ads", DEC) + val(q, "marketing_svcs", DEC)
+    assert val(q, "overhead_total", DEC) >= val(q, "insurance_exp", DEC)
+    # NOI moves by exactly the new accounts when only their percents change
+    drv2, _ = pct_drivers()
+    for k in new:
+        drv2[k][-1] = {**drv2[k][-1], "rate": drv2[k][-1]["rate"] + 0.01}
+    _, q2 = both(qb_books({OCT: 1.0}), qb_drv=drv2)
+    assert val(q, "noi", DEC) - val(q2, "noi", DEC) == pytest.approx(0.01 * len(new) * val(q, "total_income", DEC), rel=1e-9)
+    assert val(q2, "total_income", DEC) == pytest.approx(val(q, "total_income", DEC))
+
+
+def test_months_before_the_percent_step_keep_the_earlier_driver():
+    drv, _ = pct_drivers()
+    _, q = both(qb_books({OCT: 1.0}), qb_drv=drv)
+    _, base = both(qb_books({OCT: 1.0}), qb_drv=qb_drivers())
+    for k in ("cogs_shopify", "threepl_services", "consulting", "shipping_income"):
+        assert val(q, k, NOV) == pytest.approx(val(base, k, NOV)), k

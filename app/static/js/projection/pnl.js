@@ -78,7 +78,7 @@ const MODES = { fixed: 'Fixed amount a month', carry: 'Same as last month', avg:
   books_mean: 'Mean of the loaded books months' };
 const RATE_KINDS = { window: 'Trailing actual months', ratio_avg: 'Mean of monthly ratios', typed: 'Typed percent', cogs_model: 'COGS model' };
 // The new chart (numbered QuickBooks accounts): its own revenue bases, its modes, and no cost of goods model
-const QB_BASES = { dtc_sales: 'DTC sales', amazon_sales: 'Amazon sales', tiktok_sales: 'TikTok sales', gross_sales: 'Gross sales' };
+const QB_BASES = { dtc_sales: 'DTC sales', amazon_sales: 'Amazon sales', tiktok_sales: 'TikTok sales', gross_sales: 'Gross sales', total_income: 'Total income' };
 const QB_MODES = ['fixed', 'carry', 'avg', 'rate', 'books_mean'];
 const QB_RATE_KINDS = { window: 'Trailing books months', ratio_avg: 'Mean of monthly ratios', typed: 'Typed percent' };
 const CHARTS = { sheet: 'Sheet chart (old format)', qb2026: 'New chart (numbered QuickBooks accounts)' };
