@@ -15,7 +15,7 @@ MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "O
 TOTAL_KEYS = ("total_revenue", "gross_profit", "noi")
 SUBTOTAL_CALC = ("total_cogs", "total_expenses", "non_media_expenses")
 BASE_LABEL = {"amazon_rev": "Amazon revenue", "dtc_rev": "DTC revenue", "total_revenue": "total company revenue",
-              "dtc_sales": "DTC sales", "amazon_sales": "Amazon sales", "tiktok_sales": "TikTok sales", "gross_sales": "gross sales"}
+              "dtc_sales": "DTC sales", "amazon_sales": "Amazon sales", "tiktok_sales": "TikTok sales", "gross_sales": "gross sales", "total_income": "total income"}
 TREND_KEYS = ("ttm_revenue", "ttm_noi", "ttm_noi_margin", "ftm_revenue", "ftm_noi", "dtc_rev_mom", "dtc_rev_mom_6m", "dtc_rev_yoy", "dtc_rev_yoy_6m",
               "total_rev_mom", "total_rev_mom_6m", "total_rev_yoy", "total_rev_yoy_6m", "noi_mom", "noi_mom_6m", "noi_yoy", "noi_yoy_6m")
 

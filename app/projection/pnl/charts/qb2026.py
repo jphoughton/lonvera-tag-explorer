@@ -7,8 +7,10 @@ How a month is computed
                the sheet chart's computed output for the same scenario (its books through Jul 2026, then its feeds and projected months) rolled up through
                CROSSWALK. Three roll-up lines (legacy_*) hold the old-format amounts that have no account here, so old history ties to the dollar.
     feeds / projected   months after the last books month. Revenue is exactly what the sheet chart gets (the drivers and cohorts modules); no sales tax
-               is deducted (the books have no such line). Every other leaf follows a driver whose rates and fixed amounts are re-derived from the trailing
-               loaded books months (`engine.rate_window_months`, books months only, so loading another month moves every rate with no other change).
+               is deducted (the books have no such line). Shipping income and refunds and discounts are typed rates on gross sales; total income is gross sales
+               plus the two. Every cost and expense line is a typed percent of total income (the plan rates of the `Dec 2026 % of Rev Plan` sheet, seeded by
+               migration 311), except Facebook and Google ads, which stay on the typed spend plan (new-customer revenue is spend / CPA x AOV, so a percent of
+               revenue would be circular). Their resulting percent of total income is shown on the P&L page like every other line.
 
 Driver modes: fixed {value}, carry, avg {window} (same as the sheet chart), rate {base, rate_kind window|ratio_avg|typed, window?, rate?} and
 books_mean {window?}: the mean of the line over the trailing books months (the sheet chart's `avg` also averages projected months).
@@ -65,6 +67,7 @@ _LINES: list[Line] = [
     _q("shopify_fees", "5440 Shopify fees", "qb", "seller_fees_total", 1),
     _q("tiktok_fees", "5450 TikTok fees", "qb", "seller_fees_total", 1),
     _q("seller_fees_total", "Total for 5400 Seller fees", "sum"),
+    _q("pay_processing", "5500 Payment processing", "qb"),
     _q("legacy_cogs_other", "Old-format cost of goods (no account in the new books)", "legacy", note=_OLD_FORMAT),
     _q("total_cogs", "Total cost of goods sold", "calc"),
     _q("gross_profit", "Gross profit", "calc"),
@@ -77,13 +80,18 @@ _LINES: list[Line] = [
     _q("facebook_ads", "6032 Facebook ads", "qb", "marketing_media_total", 1),
     _q("google_ads", "6033 Google ads", "qb", "marketing_media_total", 1),
     _q("tiktok_ads", "6035 TikTok ads", "qb", "marketing_media_total", 1),
+    _q("axon_ads", "6036 Axon ads", "qb", "marketing_media_total", 1),
     _q("marketing_media_total", "Total for 6030 Marketing media", "sum", "marketing_total", 1),
+    _q("marketing_svcs", "6040 Marketing services", "qb", "marketing_total", 1),
     _q("marketing_total", "Total for 6000 Marketing", "sum"),
+    _q("facebook_pct", "6032 Facebook ads % of total income", "ratio", fmt="pct"),
+    _q("google_pct", "6033 Google ads % of total income", "ratio", fmt="pct"),
     # overhead
     _q("accounting", "6110 Accounting", "qb", "overhead_total", 1),
     _q("chargeback_management", "6115 Chargeback management", "qb", "overhead_total", 1),
     _q("consulting", "6120 Consulting", "qb", "overhead_total", 1),
     _q("customer_service", "6125 Customer service", "qb", "overhead_total", 1),
+    _q("insurance_exp", "6130 Insurance", "qb", "overhead_total", 1),
     _q("legal", "6135 Legal", "qb", "overhead_total", 1),
     _q("office_supplies", "6145 Office supplies", "qb", "overhead_total", 1),
     _q("software_marketing", "6166 Software and apps, marketing", "qb", "software_total", 2),
@@ -91,6 +99,7 @@ _LINES: list[Line] = [
     _q("software_total", "Total for 6165 Software and apps", "sum", "overhead_total", 1),
     _q("bank_fees", "6170 Bank fees", "qb", "overhead_total", 1),
     _q("overhead_total", "Total for 6100 Overhead expenses", "sum"),
+    _q("other_business", "6500 Other business expenses", "qb"),
     _q("legacy_expenses_other", "Old-format expenses (no account in the new books)", "legacy", note=_OLD_FORMAT),
     _q("total_expenses", "Total expenses", "calc"),
     _q("noi", "Net operating income", "calc"),
@@ -109,6 +118,7 @@ assert len(LINE_KEYS) == len(_LINES), "duplicate qb2026 line key"
 ACCOUNTS: dict[str, str] = {"amazon_sales": "4010", "dtc_sales": "4020", "tiktok_sales": "4030", "shipping_income": "4200", "refunds_discounts": "4400",
                             "cogs_amazon": "5010", "cogs_shopify": "5020", "cogs_tiktok": "5030", "threepl_services": "5310", "fba_fees": "5320",
                             "adyen_fees": "5410", "amazon_fees": "5420", "paypal_fees": "5430", "shopify_fees": "5440", "tiktok_fees": "5450",
+                            "pay_processing": "5500", "axon_ads": "6036", "marketing_svcs": "6040", "insurance_exp": "6130", "other_business": "6500",
                             "creative_agency": "6011", "email_agency": "6012", "amazon_ads": "6031", "facebook_ads": "6032", "google_ads": "6033",
                             "tiktok_ads": "6035", "accounting": "6110", "chargeback_management": "6115", "consulting": "6120", "customer_service": "6125",
                             "legal": "6135", "office_supplies": "6145", "software_marketing": "6166", "software_operations": "6167", "bank_fees": "6170",
@@ -124,10 +134,12 @@ CHANNEL_KEYS = ("facebook_ads", "google_ads")                     # typed spend 
 INCOME_LEAVES = ("dtc_sales", "amazon_sales", "tiktok_sales", "shipping_income", "refunds_discounts")
 SALES_KEYS = ("dtc_sales", "amazon_sales", "tiktok_sales")
 DRIVER_KEYS: tuple[str, ...] = tuple(k for k in QB_KEYS if k not in SALES_KEYS and k not in CHANNEL_KEYS)
+INCOME_DRIVEN = ("shipping_income", "refunds_discounts")             # rates on gross sales; evaluated first, so total income exists before a cost line reads it
+COST_DRIVEN: tuple[str, ...] = tuple(k for k in DRIVER_KEYS if k not in INCOME_DRIVEN)
 BELOW_NOI = ("interest_expense", "other_income")                 # net operating income is before these (the sheet chart's is after interest)
 NO_INFLATION = frozenset(("shipping_income", "refunds_discounts", "other_income"))          # revenue-side lines are not inflated like costs
 COGS_GROUP = ("cogs_amazon", "cogs_shopify", "cogs_tiktok")
-BASES = ("dtc_sales", "amazon_sales", "tiktok_sales", "gross_sales")
+BASES = ("dtc_sales", "amazon_sales", "tiktok_sales", "gross_sales", "total_income")
 MODES = ("fixed", "carry", "avg", "rate", "books_mean")
 RATE_KINDS = ("window", "ratio_avg", "typed")
 
@@ -139,15 +151,16 @@ CROSSWALK: tuple[tuple[str, str], ...] = (
     ("seller_fees", "adyen_fees"), ("shopify_subscriptions", "shopify_fees"),
     ("inventory_shrinkage", "legacy_cogs_other"), ("inbound_shipping", "legacy_cogs_other"), ("shipping_supplies", "legacy_cogs_other"),
     ("amazon_subscriptions", "legacy_cogs_other"), ("amazon_inbound_transport", "legacy_cogs_other"),
+    ("marketing_services", "marketing_svcs"), ("insurance", "insurance_exp"),
     ("mkt_amazon_ads", "amazon_ads"), ("mkt_facebook_ads", "facebook_ads"), ("mkt_google_ads", "google_ads"), ("mkt_tiktok_ads", "tiktok_ads"),
     ("marketing_agency", "creative_agency"), ("marketing_software", "software_marketing"), ("software_apps", "software_operations"),
     ("office_admin", "office_supplies"), ("accounting", "accounting"), ("chargeback_management", "chargeback_management"), ("consulting", "consulting"),
     ("customer_service", "customer_service"), ("legal", "legal"), ("bank_fees", "bank_fees"), ("interest_expense", "interest_expense"),
 )
-# Old lines that roll into legacy_expenses_other. other_business_expenses is the parent: in books months it already contains bank_fees (which has its own
-# account here), so bank_fees is taken out of it; in projected sheet months the parent holds the whole amount and bank_fees is blank.
-LEGACY_EXPENSE_OLD = ("mkt_bing_ads", "marketing_services", "marketing_influencers", "headcount", "insurance", "memberships", "outside_services",
-                      "sales_tax_filing", "samples", "uncategorized")
+# Old lines that roll into legacy_expenses_other (marketing services and insurance now have accounts, 6040 and 6130, so they are crosswalked above).
+# other_business_expenses is the parent: in books months it already contains bank_fees (which has its own account here), so bank_fees is taken out of it
+# (the rest is account 6500); in projected sheet months the parent holds the whole amount and bank_fees is blank.
+LEGACY_EXPENSE_OLD = ("mkt_bing_ads", "marketing_influencers", "headcount", "memberships", "outside_services", "sales_tax_filing", "samples", "uncategorized")
 
 
 def crosswalk_month(old: dict[str, Series], m: date) -> dict[str, float]:
@@ -160,7 +173,9 @@ def crosswalk_month(old: dict[str, Series], m: date) -> dict[str, float]:
     g = lambda k: float((old.get(k) or {}).get(m, 0.0))                   # noqa: E731
     out["legacy_income_adj"] = out.get("legacy_income_adj", 0.0)
     out["legacy_cogs_other"] = out.get("legacy_cogs_other", 0.0)
-    out["legacy_expenses_other"] = sum(g(k) for k in LEGACY_EXPENSE_OLD) + g("other_business_expenses") - g("bank_fees")
+    out["legacy_expenses_other"] = sum(g(k) for k in LEGACY_EXPENSE_OLD)
+    if m in (old.get("other_business_expenses") or {}):
+        out["other_business"] = g("other_business_expenses") - g("bank_fees")
     return out
 
 
@@ -169,34 +184,35 @@ SECTIONS: list[tuple[str, list[str]]] = [
     ("Income", ["nc_rev", "repeat_rev", "dtc_sales", "amazon_sales", "tiktok_sales", "gross_sales", "shipping_income", "refunds_discounts",
                 "legacy_income_adj", "total_income", "refunds_pct"]),
     ("Cost of goods sold", ["cogs_amazon", "cogs_shopify", "cogs_tiktok", "cogs_product", "threepl_services", "fba_fees", "fulfillment",
-                            "adyen_fees", "amazon_fees", "paypal_fees", "shopify_fees", "tiktok_fees", "seller_fees_total", "legacy_cogs_other",
-                            "total_cogs"]),
+                            "adyen_fees", "amazon_fees", "paypal_fees", "shopify_fees", "tiktok_fees", "seller_fees_total", "pay_processing",
+                            "legacy_cogs_other", "total_cogs"]),
     ("Gross profit", ["gross_profit", "gross_margin"]),
     ("Marketing", ["creative_agency", "email_agency", "marketing_agency_total", "amazon_ads", "facebook_ads", "google_ads", "tiktok_ads",
-                   "marketing_media_total", "marketing_total"]),
-    ("Overhead", ["accounting", "chargeback_management", "consulting", "customer_service", "legal", "office_supplies", "software_marketing",
-                  "software_operations", "software_total", "bank_fees", "overhead_total", "legacy_expenses_other"]),
+                   "axon_ads", "marketing_media_total", "marketing_svcs", "marketing_total", "facebook_pct", "google_pct"]),
+    ("Overhead", ["accounting", "chargeback_management", "consulting", "customer_service", "insurance_exp", "legal", "office_supplies",
+                  "software_marketing", "software_operations", "software_total", "bank_fees", "overhead_total", "other_business", "legacy_expenses_other"]),
     ("Net operating income", ["total_expenses", "noi", "noi_margin"]),
     ("Below the line", ["other_income", "interest_expense", "net_other_income", "net_income", "net_income_margin"]),
 ]
 DRIVER_GROUPS: list[tuple[str, list[str]]] = [
     ("Income", ["shipping_income", "refunds_discounts"]),
     ("Cost of goods sold", ["cogs_amazon", "cogs_shopify", "cogs_tiktok", "threepl_services", "fba_fees", "adyen_fees", "amazon_fees", "paypal_fees",
-                            "shopify_fees", "tiktok_fees"]),
-    ("Marketing", ["creative_agency", "email_agency", "amazon_ads", "tiktok_ads"]),
-    ("Overhead", ["accounting", "chargeback_management", "consulting", "customer_service", "legal", "office_supplies", "software_marketing",
-                  "software_operations", "bank_fees"]),
+                            "shopify_fees", "tiktok_fees", "pay_processing"]),
+    ("Marketing", ["creative_agency", "email_agency", "marketing_svcs", "amazon_ads", "tiktok_ads", "axon_ads"]),
+    ("Overhead", ["accounting", "chargeback_management", "consulting", "customer_service", "insurance_exp", "legal", "office_supplies",
+                  "software_marketing", "software_operations", "bank_fees", "other_business"]),
     ("Below the line", ["other_income", "interest_expense"]),
 ]
 RATIOS: dict[str, tuple[str, str]] = {"refunds_pct": ("refunds_discounts", "gross_sales"), "gross_margin": ("gross_profit", "total_income"),
+                                      "facebook_pct": ("facebook_ads", "total_income"), "google_pct": ("google_ads", "total_income"),
                                       "noi_margin": ("noi", "total_income"), "net_income_margin": ("net_income", "total_income")}
 FAMILIES: dict[str, tuple[str, ...]] = {
     "revenue": SALES_KEYS,
     "cost_of_goods": ("cogs_amazon", "cogs_shopify", "cogs_tiktok"),
     "fulfillment": ("threepl_services", "fba_fees"),
-    "marketing_spend": ("amazon_ads", "facebook_ads", "google_ads", "tiktok_ads"),
-    "operating_expenses": ("creative_agency", "email_agency", "accounting", "chargeback_management", "consulting", "customer_service", "legal",
-                           "office_supplies", "software_marketing", "software_operations", "bank_fees"),
+    "marketing_spend": ("amazon_ads", "facebook_ads", "google_ads", "tiktok_ads", "axon_ads"),
+    "operating_expenses": ("creative_agency", "email_agency", "marketing_svcs", "accounting", "chargeback_management", "consulting", "customer_service",
+                           "insurance_exp", "legal", "office_supplies", "software_marketing", "software_operations", "bank_fees", "other_business"),
 }
 FAMILY_LABEL = {"revenue": "revenue", "cost_of_goods": "cost of goods", "fulfillment": "fulfillment", "marketing_spend": "ad spend",
                 "operating_expenses": "operating expenses"}
@@ -371,7 +387,7 @@ def compute(inputs: M.PnlInputs, drivers, cohorts, params: dict, old: M.PnlOutpu
     def _base(name: str, m: date) -> float:
         if name == "gross_sales":
             return _sum(v, SALES_KEYS, m)
-        return v[name].get(m, 0.0)
+        return v[name].get(m, 0.0)                                               # total_income is set for a projected month before any cost line reads it
 
     def books_mean(key: str, seg: dict) -> tuple[float, list[date]]:
         months = win(seg.get("window"))
@@ -396,7 +412,10 @@ def compute(inputs: M.PnlInputs, drivers, cohorts, params: dict, old: M.PnlOutpu
         for k, okey in (("facebook_ads", "mkt_facebook_ads"), ("google_ads", "mkt_google_ads")):
             ov = over.get(k, {}).get(m)
             v[k][m] = float(ov) if ov is not None else float(mkt_channels[okey].get(m, 0.0))
-        for k in DRIVER_KEYS:
+        for k in INCOME_DRIVEN + COST_DRIVEN:
+            if k == COST_DRIVEN[0]:                                                  # income lines are done: total income exists before any cost reads it
+                v["legacy_income_adj"][m] = 0.0
+                v["total_income"][m] = (_sum(v, SALES_KEYS, m) + v["shipping_income"].get(m, 0.0) + v["refunds_discounts"].get(m, 0.0))
             ov = over.get(k, {}).get(m)
             if ov is not None:
                 v[k][m] = float(ov)
@@ -429,7 +448,7 @@ def compute(inputs: M.PnlInputs, drivers, cohorts, params: dict, old: M.PnlOutpu
                     r, _ = resolve_rate(k, seg)
                     base_amt = _base(seg["base"], m)
                     pre[k][m] = r * base_amt
-                    val = r * base_amt * infl(k, m)
+                    val = r * base_amt * (1.0 if seg["base"] == "total_income" else infl(k, m))      # a plan percent of income is the line's share: no inflation on top
                 else:
                     val = 0.0
             v[k][m] = val
@@ -441,15 +460,16 @@ def compute(inputs: M.PnlInputs, drivers, cohorts, params: dict, old: M.PnlOutpu
         for parent in ("gross_sales", "cogs_product", "fulfillment", "seller_fees_total", "marketing_agency_total", "marketing_media_total",
                        "software_total"):
             v[parent][m] = _sum(v, CHILDREN[parent], m)
-        v["marketing_total"][m] = v["marketing_agency_total"][m] + v["marketing_media_total"][m]
-        v["overhead_total"][m] = (_sum(v, ("accounting", "chargeback_management", "consulting", "customer_service", "legal", "office_supplies",
-                                           "bank_fees"), m) + v["software_total"][m])
+        v["marketing_total"][m] = v["marketing_agency_total"][m] + v["marketing_media_total"][m] + v["marketing_svcs"].get(m, 0.0)
+        v["overhead_total"][m] = (_sum(v, ("accounting", "chargeback_management", "consulting", "customer_service", "insurance_exp", "legal",
+                                           "office_supplies", "bank_fees"), m) + v["software_total"][m])
         for k in ("legacy_income_adj", "legacy_cogs_other", "legacy_expenses_other"):
             v[k].setdefault(m, 0.0)
         v["total_income"][m] = v["gross_sales"][m] + v["shipping_income"].get(m, 0.0) + v["refunds_discounts"].get(m, 0.0) + v["legacy_income_adj"][m]
-        v["total_cogs"][m] = v["cogs_product"][m] + v["fulfillment"][m] + v["seller_fees_total"][m] + v["legacy_cogs_other"][m]
+        v["total_cogs"][m] = (v["cogs_product"][m] + v["fulfillment"][m] + v["seller_fees_total"][m] + v["pay_processing"].get(m, 0.0)
+                              + v["legacy_cogs_other"][m])
         v["gross_profit"][m] = v["total_income"][m] - v["total_cogs"][m]
-        v["total_expenses"][m] = v["marketing_total"][m] + v["overhead_total"][m] + v["legacy_expenses_other"][m]
+        v["total_expenses"][m] = (v["marketing_total"][m] + v["overhead_total"][m] + v["other_business"].get(m, 0.0) + v["legacy_expenses_other"][m])
         v["noi"][m] = v["gross_profit"][m] - v["total_expenses"][m]
         v["net_other_income"][m] = v["other_income"].get(m, 0.0) - v["interest_expense"].get(m, 0.0)
         v["net_income"][m] = v["noi"][m] + v["net_other_income"][m]
@@ -540,14 +560,17 @@ def legacy_lines(v: dict[str, Series]) -> dict[str, Series]:
         "cogs": dict(v["cogs_product"]), "china_cogs": dict(v["cogs_product"]),
         "fulfillment_services": dict(v["threepl_services"]), "inbound_shipping": dict(v["legacy_cogs_other"]),
         "seller_fees": add("adyen_fees", "paypal_fees"), "shopify_subscriptions": dict(v["shopify_fees"]),
-        "payment_processing": add("adyen_fees", "paypal_fees", "shopify_fees"),
+        "payment_processing": add("adyen_fees", "paypal_fees", "shopify_fees", "pay_processing"),
         "marketing_spend": dict(v["marketing_media_total"]),
         "mkt_amazon_ads": dict(v["amazon_ads"]), "mkt_facebook_ads": dict(v["facebook_ads"]), "mkt_google_ads": dict(v["google_ads"]),
         "mkt_tiktok_ads": dict(v["tiktok_ads"]),
-        "marketing": add("marketing_agency_total", "software_marketing"), "marketing_agency": dict(v["marketing_agency_total"]),
+        "marketing": add("marketing_agency_total", "marketing_svcs", "software_marketing"), "marketing_agency": dict(v["marketing_agency_total"]),
+        "marketing_services": dict(v["marketing_svcs"]),
         "marketing_software": dict(v["software_marketing"]),
-        "other_business_expenses": dict(v["bank_fees"]), "bank_fees": dict(v["bank_fees"]),
-        "overhead": add("accounting", "chargeback_management", "consulting", "customer_service", "legal", "office_supplies", "software_operations"),
+        "other_business_expenses": add("bank_fees", "other_business"), "bank_fees": dict(v["bank_fees"]),
+        "overhead": add("accounting", "chargeback_management", "consulting", "customer_service", "insurance_exp", "legal", "office_supplies",
+                        "software_operations"),
+        "insurance": dict(v["insurance_exp"]),
         "accounting": dict(v["accounting"]), "chargeback_management": dict(v["chargeback_management"]), "consulting": dict(v["consulting"]),
         "customer_service": dict(v["customer_service"]), "legal": dict(v["legal"]), "office_admin": dict(v["office_supplies"]),
         "software_apps": dict(v["software_operations"]), "uncategorized": dict(v["legacy_expenses_other"]),

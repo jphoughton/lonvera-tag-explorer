@@ -54,7 +54,7 @@ def test_single_month_layout_parses_and_ignores_the_percent_column():
     p = qb.parse(make_xlsx(qb26_rows(["Oct 2026"])), "oct.xlsx")
     assert p.months == [OCT] and p.chart_guess == "qb2026"
     names = {a.name for a in p.accounts}
-    assert len(p.accounts) == 32 and "4400 Refunds & Discounts to Customers" in names
+    assert len(p.accounts) == 37 and "4400 Refunds & Discounts to Customers" in names
     assert "4000 Sales" not in names and "6165 Software & Apps" not in names and "Unrealized Gain or Loss" not in names      # headers with no amount
     assert {x["account"] for x in p.ignored} >= {"Total for 4000 Sales", "Total Income", "Gross Profit", "Net Operating Income", "Net Income", "Net Other Income",
                                                 "Total for 6165 Software & Apps", "Total Other Income"}
@@ -98,8 +98,8 @@ def test_preview_maps_every_account_and_checks_coverage_without_a_database():
     qmap = {name.lower(): code_key[name.split(" ", 1)[0]] for name, _ in QB26_ACCOUNTS}
     p = qb.parse(make_xlsx(qb26_rows(["Oct 2026"])), "o.xlsx")
     pv, cells = qb.preview(p, qmap, {}, TODAY, None, {"low_ratio": 0.5, "high_ratio": 2.0, "required_families": REQUIRED}, "qb2026")
-    assert pv["chart"] == "qb2026" and len(pv["mapped"]) == 32 and pv["unmapped"] == [] and pv["committable"] and pv["blockers"] == []
-    assert len(cells) == 32 and cells[("dtc_sales", OCT)] == 800_000.0 and cells[("refunds_discounts", OCT)] == -150_000.0
+    assert pv["chart"] == "qb2026" and len(pv["mapped"]) == 37 and pv["unmapped"] == [] and pv["committable"] and pv["blockers"] == []
+    assert len(cells) == 37 and cells[("dtc_sales", OCT)] == 800_000.0 and cells[("refunds_discounts", OCT)] == -150_000.0
     m = pv["months"][0]
     assert m["income"] == pytest.approx(qb26_expected(1.0)["total_income"])
     assert all(m["families"].values())
@@ -115,12 +115,17 @@ def test_preview_detects_the_chart_and_commit_loads_only_new_chart_books(client,
     data = make_xlsx(qb26_rows(["Oct 2026"]))
     pv = post(client, data).get_json()
     assert pv["chart"] == "qb2026" and pv["committable"], {k: pv[k] for k in ("blockers", "unmapped", "notes")}
-    assert len(pv["mapped"]) == 32 and pv["cells"]["new"] == 32
+    assert len(pv["mapped"]) == 37 and pv["cells"]["new"] == 37
     assert [m["month"] for m in pv["months"]] == ["2026-10-01"]
     r = commit(client, data)
     assert r.status_code == 200 and r.get_json()["committed"]
     got = qb26_actuals(qbdb)
-    assert len(got) == 32 and got[("qb26.dtc_sales", OCT)] == 800_000.0 and got[("qb26.interest_expense", OCT)] == 30_000.0
+    assert len(got) == 37 and got[("qb26.dtc_sales", OCT)] == 800_000.0 and got[("qb26.interest_expense", OCT)] == 30_000.0
+    # the five accounts the chart gained map through the seeded account map: nothing lands unmapped
+    assert pv["unmapped"] == [] and {(a["account"], a["line_key"]) for a in pv["mapped"]} >= {
+        ("5500 Payment Processing", "pay_processing"), ("6036 Axon Ads", "axon_ads"), ("6040 Marketing Services", "marketing_svcs"),
+        ("6130 Insurance", "insurance_exp"), ("6500 Other Business Expenses", "other_business")}
+    assert got[("qb26.pay_processing", OCT)] == 1_500.0 and got[("qb26.axon_ads", OCT)] == 700.0 and got[("qb26.other_business", OCT)] == 250.0
     assert sheet_actuals_rows(qbdb) == {}                                          # nothing under the sheet chart's prefix
     audit = qbdb.execute("SELECT new FROM proj_audit WHERE action = 'pnl.upload'").fetchone()["new"]
     assert audit["chart"] == "qb2026" and audit["months"] == ["2026-10-01"]
@@ -133,7 +138,7 @@ def test_commit_needs_the_preview_hash_and_an_explicit_chart_overrides_detection
     assert post(client, data, commit=True).status_code == 400
     assert post(client, data, commit=True, diff_sha256="0" * 64).status_code == 409
     forced = post(client, data, chart="sheet").get_json()                          # forced onto the sheet chart: the numbered accounts are not in its map
-    assert forced["chart"] == "sheet" and forced["mapped"] == [] and len(forced["unmapped"]) == 32 and not forced["committable"]
+    assert forced["chart"] == "sheet" and forced["mapped"] == [] and len(forced["unmapped"]) == 37 and not forced["committable"]
     assert post(client, data, chart="nonsense").status_code == 400
 
 
@@ -142,9 +147,9 @@ def test_month_per_column_upload_loads_every_month_and_a_second_load_is_unchange
     data = make_xlsx(qb26_rows(labels, [0.9, 1.0, 1.1]))
     assert commit(client, data).status_code == 200
     got = qb26_actuals(qbdb)
-    assert len(got) == 96 and got[("qb26.dtc_sales", date(2026, 8, 1))] == 720_000.0 and got[("qb26.dtc_sales", OCT)] == 880_000.0
+    assert len(got) == 111 and got[("qb26.dtc_sales", date(2026, 8, 1))] == 720_000.0 and got[("qb26.dtc_sales", OCT)] == 880_000.0
     again = post(client, data).get_json()
-    assert again["cells"] == {"total": 96, "new": 0, "changed": 0, "same": 96}
+    assert again["cells"] == {"total": 111, "new": 0, "changed": 0, "same": 111}
 
 
 def test_undo_is_per_chart_and_never_touches_the_other_charts_books(client, qbdb):
@@ -157,13 +162,13 @@ def test_undo_is_per_chart_and_never_touches_the_other_charts_books(client, qbdb
     sheet_mid = sheet_actuals_rows(qbdb)
     assert sheet_mid != sheet_before
     assert commit(client, make_xlsx(qb26_rows(["Oct 2026"])), "new.xlsx").status_code == 200                                # then a new-chart upload (newest overall)
-    assert len(qb26_actuals(qbdb)) == 32
+    assert len(qb26_actuals(qbdb)) == 37
     ups = {u["chart"]: u for u in client.get(f"{P}/uploads").get_json()["uploads"]}
     assert ups["sheet"]["can_undo"] and ups["qb2026"]["can_undo"]                  # each chart has its own latest upload
     assert client.post(f"{P}/upload/undo", json={}).get_json()["chart"] == "sheet"                                       # default = the sheet chart, as before
-    assert sheet_actuals_rows(qbdb) == sheet_before and len(qb26_actuals(qbdb)) == 32                                    # new-chart books untouched
+    assert sheet_actuals_rows(qbdb) == sheet_before and len(qb26_actuals(qbdb)) == 37                                    # new-chart books untouched
     undo = client.post(f"{P}/upload/undo", json={"chart": "qb2026"}).get_json()
-    assert undo["chart"] == "qb2026" and undo["removed"] == 32 and qb26_actuals(qbdb) == {}
+    assert undo["chart"] == "qb2026" and undo["removed"] == 37 and qb26_actuals(qbdb) == {}
     assert sheet_actuals_rows(qbdb) == sheet_before
     assert client.post(f"{P}/upload/undo", json={"chart": "qb2026"}).status_code == 404                                 # nothing left for that chart
 
@@ -241,10 +246,18 @@ def test_driver_table_for_the_new_chart_shows_mode_base_resolved_value_and_windo
     assert d["chart"] == "qb2026" and d["window_text"] == "Aug to Oct 2026" and d["spend_plan_lines"] == [
         {"key": "facebook_ads", "label": "6032 Facebook ads"}, {"key": "google_ads", "label": "6033 Google ads"}]
     items = {i["key"]: i for g in d["groups"] for i in g["items"]}
-    assert len(items) == 27 and items["cogs_shopify"]["mode"] == "rate" and items["cogs_shopify"]["base"] == "dtc_sales"
-    assert items["cogs_shopify"]["rate"] == pytest.approx(0.1) and items["cogs_shopify"]["window_text"] == "Aug to Oct 2026"
-    assert items["consulting"]["mode"] == "books_mean" and items["consulting"]["value"] == pytest.approx(12_000 * 1.0) and items["consulting"]["window"]
-    assert items["refunds_discounts"]["rate"] < 0 and "gross sales" in items["refunds_discounts"]["text"]
+    assert len(items) == 32
+    # from Dec 2026 every cost line is a typed percent of total income (migration 311); the step before it keeps the trailing-books driver
+    e = items["cogs_shopify"]
+    assert e["mode"] == "rate" and e["base"] == "total_income" and e["rate"] == pytest.approx(0.08996270735857065) and e["text"] == "9.00% of total income"
+    assert e["default_segments"][0]["base"] == "dtc_sales" and e["default_segments"][0]["rate_kind"] == "window" and e["default_segments"][1]["from"] == "2026-12-01"
+    assert items["consulting"]["mode"] == "rate" and items["consulting"]["rate"] == pytest.approx(0.01679740729363007)
+    assert items["consulting"]["default_segments"][0]["mode"] == "books_mean"
+    r = items["refunds_discounts"]
+    assert r["rate"] == pytest.approx(-0.17158694167334546) and r["base"] == "gross_sales" and "gross sales" in r["text"]
+    assert items["shipping_income"]["rate"] == pytest.approx(0.008005380184217127)
+    for k in ("pay_processing", "axon_ads", "marketing_svcs", "insurance_exp", "other_business"):
+        assert items[k]["base"] == "total_income"
     assert items["consulting"]["source"] == "Account 6120" and items["consulting"]["overridden"] is False
 
 
