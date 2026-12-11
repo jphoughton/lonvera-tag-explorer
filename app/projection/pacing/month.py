@@ -18,7 +18,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from .feeds import Frame
-from .periods import data_through as dthru, days_elapsed as dels, days_in_month, iter_days, month_end, month_start
+from .periods import add_months, data_through as dthru, days_elapsed as dels, days_in_month, iter_days, month_end, month_start
 from .rollup import Period, aggregate, project
 from ..financing import calc as fin_calc, model as fin_model, params as fin_params
 from . import levers as lv
@@ -224,6 +224,33 @@ def _qb_rate_amt(c: Ctx, key: str, income: Amt) -> Amt:
     return Amt(income.mtd * rate, income.l7 * rate, goal)
 
 
+# Agency retainers, overhead and interest do not move with revenue: for the current month they are held at the previous month's QuickBooks books
+# (not a plan percent of income, which shrinks them whenever revenue runs under plan). Needs the previous month loaded as books; else the percent logic.
+HELD_FIXED = ("creative_agency", "email_agency", "accounting", "consulting", "customer_service", "insurance_exp", "legal", "office_supplies",
+              "software_marketing", "software_operations", "interest_expense")
+
+
+def held_fixed(c: Ctx, key: str) -> float | None:
+    """The previous month's QuickBooks actual of `key` (a loaded leaf with no value is 0), or None when that month is not loaded as books."""
+    prev = add_months(c.month, -1)
+    if getattr(c.book.pnl, "month_status", {}).get(prev) != "books":
+        return None
+    return float(((getattr(c.book.pnl, "lines", None) or {}).get(key) or {}).get(prev, 0.0) or 0.0)
+
+
+def held_amt(c: Ctx, key: str, prior: float) -> Amt:
+    """A held line: the prior month's dollars spread over the days (month to date = share of the month elapsed), the goal stays the plan's."""
+    return Amt(prior * c.frac, prior / c.dim if c.dim else 0.0, _qb_goal(c, key))
+
+
+def held_row(c: Ctx, spec: Spec, key: str, prior: float, a: Amt) -> dict:
+    row = amount_row(c, spec, a)
+    prev = add_months(c.month, -1)
+    row["note"] = f"Held at {prev.strftime('%b')} QuickBooks actual (${prior:,.0f}), not a percent of income"
+    row["held"] = prior
+    return row
+
+
 UNIT_COGS = {"cogs_shopify": ("revamp", "intl"), "cogs_amazon": ("amazon",)}      # qb2026 product cost lines worked out from units shipped x China unit cost
 
 
@@ -333,6 +360,14 @@ def build_rows(c: Ctx) -> list[dict]:
         for k in QB_COGS_LINES:
             cogs_total = cogs_total + qcl[k]
             cogs_pace = cogs_pace + qcl_pace[k]
+        held = {}
+        for k in HELD_FIXED:
+            v = held_fixed(c, k) if c.elapsed else None
+            if v is not None:
+                held[k] = v
+        for k in QB_OPEX_LINES:
+            if k in held:
+                qcl[k] = held_amt(c, k, held[k])
         opex = Amt(0.0, 0.0, 0.0)
         for k in QB_OPEX_LINES:
             opex = opex + qcl[k]
@@ -420,7 +455,10 @@ def build_rows(c: Ctx) -> list[dict]:
                          "Each line: plan percent of total income x total income so far (est.)" if qb else ""), opex))
     if qb:
         for k in QB_OPEX_LINES:
-            add(amount_row(c, S_("qb_" + k, _qb_label(k) + " (est.)", "OTHER OPERATING EXPENSES", "money", "down", 1), qcl[k]))
+            if k in held:
+                add(held_row(c, S_("qb_" + k, _qb_label(k) + " (held)", "OTHER OPERATING EXPENSES", "money", "down", 1), k, held[k], qcl[k]))
+            else:
+                add(amount_row(c, S_("qb_" + k, _qb_label(k) + " (est.)", "OTHER OPERATING EXPENSES", "money", "down", 1), qcl[k]))
     else:
         add(amount_row(c, S_("marketing_opex", "Marketing opex", "OTHER OPERATING EXPENSES", "money", "down", 1), mkt))
         add(amount_row(c, S_("other_business", "Other business", "OTHER OPERATING EXPENSES", "money", "down", 1), cl["other_biz"]))
@@ -430,6 +468,9 @@ def build_rows(c: Ctx) -> list[dict]:
     add(amount_row(c, S_("ebitda", "EBITDA", "PROFIT", "money", "up", 0, "total"), ebitda))
     add(amount_row(c, S_("below_ebitda", "Items below EBITDA", "PROFIT", "money", None, 1, "memo", "Marketing influencers + uncategorized, plan"), below, plan_only=True))
     add(amount_row(c, S_("noi", "NOI", "PROFIT", "money", "up", 0, "total", "Net operating income"), noi))
+    if qb and "interest_expense" in held:          # below net operating income in this chart; shown so the held dollars are visible, not subtracted from NOI
+        add(held_row(c, S_("interest_expense", _qb_label("interest_expense") + " (held)", "PROFIT", "money", None, 1, "memo"), "interest_expense", held["interest_expense"],
+                     held_amt(c, "interest_expense", held["interest_expense"])))
     cm_mtd = (total.mtd - cogs_pace.mtd - adv.mtd) / total.mtd if total.mtd else None
     cm_l7 = (total.l7 - cogs_pace.l7 - adv.l7) / total.l7 if total.l7 else None
     add(_row(S_("contribution_margin", "Contribution margin", "PROFIT", "pct1", None, 1, "ratio", "(Revenue - COGS - advertising) / revenue"), cm_mtd, cm_l7, None, None, None, None))
