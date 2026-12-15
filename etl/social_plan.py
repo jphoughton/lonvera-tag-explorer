@@ -211,10 +211,10 @@ def load_candidates(conn, session_factory, dry_run: bool, log=db.log, refresh: b
         tier = (0 if roas >= RANK_MIN_ROAS else 2) if has else 1
         c = ctx.get(best) or {}
         bodies = [t for t in ([c.get("meta_body")] + list(c.get("primary_text") or [])) if t]
-        texts = [name, c.get("concept_name"), c.get("ad_family"), c.get("hook"), c.get("on_screen"), extra.get("concept_name")]
+        texts = [name, c.get("concept_name"), c.get("ad_family"), c.get("hook"), c.get("on_screen"), extra.get("concept_name"), *(extra.get("all_headlines") or [])]
         copies = captions_for(extra.get("ad_copy"), bodies, product)
         return {"file_id": file_id, "name": name, "mime": mime, "md5": md5, "assignment_id": aid, "product": product, "src": src, "family_key": best, "width": d.get("width"), "height": d.get("height"),
-                "kinds": ks, "spend": spend if has else None, "roas": roas, "tier": tier, "concept": concept_key(best or name),
+                "kinds": ks, "spend": spend if has else None, "roas": roas, "tier": tier, "concept": concept_key(name) if src == "ticket" else concept_key(best or name),
                 "promo": is_promo(*texts, *[a for a in (list(extra.get("ad_names") or []))]), "copies": [x for x in copies if not is_promo(x[0])], "written": written.get(file_id, ""),
                 "ctx": {"hook": c.get("hook") or "", "on_screen": c.get("on_screen") or "", "spoken": c.get("spoken") or "", "transcript": (c.get("transcript") or c.get("fc_transcript") or "")[:900],
                         "concept": extra.get("concept_name") or c.get("concept_name") or "", "pain": extra.get("pain_point") or "", "story": extra.get("story") or "", "icp": extra.get("icp") or "",
@@ -232,7 +232,7 @@ def load_candidates(conn, session_factory, dry_run: bool, log=db.log, refresh: b
         ac = r["ad_copy"] if isinstance(r["ad_copy"], dict) else (json.loads(r["ad_copy"]) if isinstance(r["ad_copy"], str) and r["ad_copy"] else {})
         hl = [h for v in ac.values() for h in ((v or {}).get("headlines") or []) if isinstance(h, str)][:4]
         out.append(build(r["file_id"], r["name"] or "", r["mime"], r["md5"], r["product"], "ticket", r["assignment_id"], tfam.get(r["assignment_id"], ()),
-                         {"ad_copy": r["ad_copy"], "concept_name": r["concept_name"], "pain_point": r["pain_point"], "story": r["story"], "icp": r["icp"], "headlines": hl}))
+                         {"ad_copy": r["ad_copy"], "all_headlines": [h for v in ac.values() for h in ((v or {}).get("headlines") or []) if isinstance(h, str)], "concept_name": r["concept_name"], "pain_point": r["pain_point"], "story": r["story"], "icp": r["icp"], "headlines": hl}))
     keep = []
     for c in out:
         if c["promo"]:
