@@ -37,7 +37,7 @@ def caption_ok(text: str, product: str | None) -> bool:
 
 # Dated or promo assets are never scheduled: sales, bumpers, holiday and countdown ads age out, and a price or an end date on a post that runs months later is wrong.
 PROMO = re.compile(r"(\bsale\b|bumper|bfcm|black\s*friday|cyber|el\s*ni[nñ]o|holiday|christmas|countdown|\d+\s*%\s*off|\bends?\s+(?:in|on|at|today|tonight|tomorrow|soon|midnight|sunday|monday|tuesday|wednesday|thursday|friday|saturday|\d)|limited[\s-]*time|hours?\s+left|"
-                   r"offer[\s-]*promo|offer[\s-]*price|price[\s-]*led|free\s+bottles?|\$\s?\d)", re.I)
+                   r"buy\s*\d+\s*,?\s*get\s*\d+|\bb\d+g\d+\b|bogo|free\s+shipping|offer[\s-]*promo|offer[\s-]*price|price[\s-]*led|free\s+bottles?|\$\s?\d)", re.I)
 
 
 def is_promo(*texts) -> bool:
@@ -53,9 +53,17 @@ def nk(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", re.sub(r"\.[A-Za-z0-9]{2,4}$", "", (text or "").lower()))
 
 
+_CODE = re.compile(r"^([A-Za-z]{2,6}[-_ ]?(?:[A-Za-z]{1,6}[-_ ]?)?\d+(?:[-_]\d+)?)")
+
+
 def concept_key(name: str) -> str:
     """The concept a creative belongs to: its name without the hook / variation / copy marker, so hook A and hook B of one concept share a key."""
     t = re.sub(r"\.[A-Za-z0-9]{2,4}$", "", (name or "").strip().lower())
+    t = re.sub(r"@\d+x$", "", t)
+    t = re.sub(r"(\d+\.\d+)\.\d+$", r"\1", t)
+    m = _CODE.match(t)
+    if m and not t.startswith(("lonvera", "bull-", "boneflex", "liver-", "beef")):            # static / brief codes: VB-322-20, BF-S15, BL-07 name the concept, the rest is variant noise
+        return re.sub(r"[^a-z0-9]+", "", m.group(1))
     t = t.split(" - ")[0] if " - " in t and len(t.split(" - ")[0]) > 5 else t
     t = re.sub(r"[-_ ]*copy[-_ \d]*", " ", t)
     for _ in range(2):

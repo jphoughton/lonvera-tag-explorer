@@ -284,3 +284,23 @@ def test_planner_writes_only_empty_slots(pgc, monkeypatch):
     pgc.commit()
     again = sp.run(pgc, 2, start=D)
     assert again["inserted"] == 0 and again["filled"] == 0                           # nothing new to place, edited and filled slots untouched
+
+
+def test_buy_get_offers_and_static_codes():
+    from etl import social_common as c
+    assert c.is_promo("Five-Month Stack (Buy 3 Get 2 Free)") and c.is_promo("B2G2 deal") and c.is_promo("Free shipping today")
+    assert c.concept_key("VB-322-20 The 5-Month Iron-Commitment Stack A.png") == c.concept_key("VB-322-20 The 5-Month Iron-Commitment Stack C.png") == "vb32220"
+    assert c.concept_key("Lonvera-BoneFlex-Static-8.4.1.jpeg") == c.concept_key("Lonvera-BoneFlex-Static-8.4.3.jpeg")
+    assert c.concept_key("BF-S15-V1@2x.png") == "bfs15"
+
+
+def test_store_captions_rejects_bad_text(pgc):
+    pgc.execute("TRUNCATE social_launched_files, social_written_captions")
+    pgc.execute("INSERT INTO social_launched_files (drive_file_id, name, mime, product) VALUES ('LAUNCHEDFILE1','x.png','image/png','vita-bull')")
+    pgc.commit()
+    assert sp.store_captions(pgc, {"LAUNCHEDFILE1": "I take it daily.\nLink in bio."}) == 1
+    for bad in ("Includes beef heart. Link in bio.", "50% off today", "a #b #c #d #e", "1\n2\n3\n4\n5\n6"):
+        with pytest.raises(ValueError):
+            sp.store_captions(pgc, {"LAUNCHEDFILE1": bad})
+    pgc.execute("TRUNCATE social_written_captions")
+    pgc.commit()
