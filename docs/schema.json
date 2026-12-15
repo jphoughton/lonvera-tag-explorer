@@ -34833,7 +34833,7 @@
    "refresh": "static",
    "coverage": "n/a",
    "caveats": [
-    "Josh 2026-12-14: 2 feed + 3 story slots a day, no Reels; kind reel is supported but has no active row.",
+    "Josh 2026-12-14: 2 Reels + 3 Stories a day (the two Reel times were the feed times); kind feed is still supported but has no active row.",
     "Turning a row off does not delete slots already planned."
    ],
    "like": null,
@@ -35092,6 +35092,12 @@
      "type": "text",
      "nullable": false,
      "description": "The concept the asset belongs to, hook / variation markers removed; the planner uses one variant of a concept per 7 days."
+    },
+    {
+     "name": "ad_text",
+     "type": "text",
+     "nullable": false,
+     "description": "The ad's own primary text, kept as reference when the caption is written (empty for Stories)."
     }
    ],
    "examples": []
@@ -35241,13 +35247,14 @@
    "relation": "social_written_captions",
    "kind": "table",
    "group": "creative",
-   "purpose": "Captions written for social assets whose ad has no usable primary text (first-person, ends with a link in bio line). The planner reuses them on every re-plan.",
-   "grain": "one row per Drive file id",
+   "purpose": "Captions written for social posts (first-person, 2 to 4 short lines, ends with a link in bio line): one per Reel and occurrence of an asset, so a winner that repeats gets a different caption. The planner reuses them on every re-plan.",
+   "grain": "one row per (Drive file id, variant); variant 1 = first use, 2 = the repeat 30+ days later",
    "primary_key": [
-    "asset_file_id"
+    "asset_file_id",
+    "variant"
    ],
    "foreign_keys": [],
-   "source": "written from the ad hook / transcript, stored by etl.social_plan --store-captions",
+   "source": "written from the ad hook / transcript / ad text, stored by etl.social_plan --store-captions",
    "refresh": "on demand",
    "coverage": "assets that needed one",
    "caveats": [
@@ -35260,7 +35267,7 @@
      "name": "asset_file_id",
      "type": "text",
      "nullable": false,
-     "description": "Drive file id of the asset (primary key)."
+     "description": "Drive file id of the asset (primary key with variant)."
     },
     {
      "name": "caption",
@@ -35279,6 +35286,12 @@
      "type": "timestamp with time zone",
      "nullable": false,
      "description": "When it was written."
+    },
+    {
+     "name": "variant",
+     "type": "integer",
+     "nullable": false,
+     "description": "Which use of the asset: 1 first, 2 repeat, 3 second repeat."
     }
    ],
    "examples": []

@@ -54,7 +54,7 @@ export async function socialPage(ctx) {
           s.asset_nc_roas != null ? h('span', { class: 'muted small' }, ` · new-customer return ${fmt.roas(s.asset_nc_roas)}x on ${fmt.money(s.asset_nc_spend)}`) : h('span', { class: 'muted small' }, ' · not ranked'),
           h('span', { class: 'muted small' }, s.asset_source === 'launched' ? ' · launched ad' : ' · ticket asset')),
         s.kind === 'story' ? null : h('div', { class: 'muted small soc-capsrc', 'data-testid': 'soc-capsrc' }, s.caption_source === 'written' ? 'Caption: written' : s.caption_source === 'manual' ? 'Caption: edited by hand' : s.caption ? 'Caption: from the ad' : 'Caption: none'),
-        capBox, s.note ? h('div', { class: 'muted small soc-note' }, s.note) : null,
+        capBox, s.ad_text ? h('details', { class: 'soc-adtext muted small', 'data-testid': 'soc-adtext' }, h('summary', null, 'Ad text (reference)'), h('div', null, s.ad_text)) : null, s.note ? h('div', { class: 'muted small soc-note' }, s.note) : null,
         h('div', { class: 'soc-results' }, platformCell('Facebook', s.fb_status, s.fb_post_id, s.fb_error, s.fb_attempts), platformCell('Instagram', s.ig_status, s.ig_post_id, s.ig_error, s.ig_attempts))),
       h('div', { class: 'soc-actions' },
         btn('Approve', () => act(`/api/social/slots/${s.id}/approve`), 'soc-approve', locked || !s.asset_file_id || s.status === 'approved'),

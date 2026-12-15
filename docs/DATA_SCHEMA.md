@@ -8284,7 +8284,7 @@ SELECT count(*) AS md5s FROM public.asset_sync_known_md5;
 - **Source:** seeded by migration 313, edited by hand
 - **Refresh:** static
 - **Coverage:** n/a
-- **Caveat:** Josh 2026-12-14: 2 feed + 3 story slots a day, no Reels; kind reel is supported but has no active row.
+- **Caveat:** Josh 2026-12-14: 2 Reels + 3 Stories a day (the two Reel times were the feed times); kind feed is still supported but has no active row.
 - **Caveat:** Turning a row off does not delete slots already planned.
 
 | Column | Type | Null | Meaning |
@@ -8344,6 +8344,7 @@ SELECT count(*) AS md5s FROM public.asset_sync_known_md5;
 | `asset_source` | text | no | ticket = a Production ticket file in Lonvera - Assets; launched = a file of the Drive folder Launched Ads matched to its Meta ad. |
 | `asset_family_key` | text | yes | Meta ad family the asset was ranked on (launched assets), else NULL. |
 | `concept_key` | text | no | The concept the asset belongs to, hook / variation markers removed; the planner uses one variant of a concept per 7 days. |
+| `ad_text` | text | no | The ad's own primary text, kept as reference when the caption is written (empty for Stories). |
 
 ### public.social_asset_dims
 
@@ -8395,20 +8396,21 @@ SELECT count(*) AS md5s FROM public.asset_sync_known_md5;
 
 *table*
 
-**Purpose.** Captions written for social assets whose ad has no usable primary text (first-person, ends with a link in bio line). The planner reuses them on every re-plan.
+**Purpose.** Captions written for social posts (first-person, 2 to 4 short lines, ends with a link in bio line): one per Reel and occurrence of an asset, so a winner that repeats gets a different caption. The planner reuses them on every re-plan.
 
-- **Grain:** primary key `(asset_file_id)`; one row per Drive file id
-- **Source:** written from the ad hook / transcript, stored by etl.social_plan --store-captions
+- **Grain:** primary key `(asset_file_id, variant)`; one row per (Drive file id, variant); variant 1 = first use, 2 = the repeat 30+ days later
+- **Source:** written from the ad hook / transcript / ad text, stored by etl.social_plan --store-captions
 - **Refresh:** on demand
 - **Coverage:** assets that needed one
 - **Caveat:** Vital Bull captions name testicle, liver, prostate or bone marrow only.
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
-| `asset_file_id` | text | no | Drive file id of the asset (primary key). |
+| `asset_file_id` | text | no | Drive file id of the asset (primary key with variant). |
 | `caption` | text | no | The caption text. |
 | `product` | text | yes | Product of the asset. |
 | `written_at` | timestamptz | no | When it was written. |
+| `variant` | integer | no | Which use of the asset: 1 first, 2 repeat, 3 second repeat. |
 
 ## Derived creative-family roll-ups (rebuilt in full by etl.build_metrics)
 

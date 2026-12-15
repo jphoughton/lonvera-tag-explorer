@@ -32,3 +32,5 @@
   .soc-actions .btn { width: auto; flex: 1 1 40%; }
   .soc-filters { gap: 6px; }
 }
+.soc-adtext { margin: 4px 0; }
+.soc-adtext div { white-space: pre-wrap; margin-top: 4px; }

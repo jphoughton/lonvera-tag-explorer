@@ -16,7 +16,8 @@ ticket first. Tier 2 = tested and weak (>= $1,000 spend, under 0.50x): used only
 Never scheduled: dated or promo assets (sale, bumper, BFCM, Black Friday, Cyber, El Nino, holiday, Christmas, countdown, % off, "ends in", limited time, price points) judged on the file name, the ad name,
 the hook and the ad text; files named Internal-* (mockups) unless ranked; a second variant of one concept (hook A / B ...) within 7 days of the first.
 Rotation: Vital Bull, Beef Liver and Boneflex take turns inside each kind, so they get the same number of slots. An asset is used in one slot only.
-Caption (feed and reel only, never a Story): the ad's own primary text (ticket ad copy, tracker primary text, else the Meta body of the ad's family), source ticket_ad_copy / family_content. When the ad has no
+Caption (feed and reel only, never a Story; the Graph API cannot attach one to a Story): a Reel gets its own WRITTEN caption (social_written_captions, one per use of the asset, so a repeat differs; the ad text stays on the slot
+as reference); feed = the ad's own primary text (ticket ad copy, tracker primary text, else the Meta body of the ad's family), source ticket_ad_copy / family_content. When the ad has no
 usable text, a caption written from its hook / transcript (social_written_captions), source `written`. Vital Bull captions that name heart or kidney are skipped."""
 from __future__ import annotations
 
@@ -196,7 +197,9 @@ def load_candidates(conn, session_factory, dry_run: bool, log=db.log, refresh: b
         tfam.setdefault(r["assignment_id"], set()).add(r["fk"])
     fks = sorted({f for s in tfam.values() for f in s} | set(lmatch.values()))
     ctx = {r["fk"]: r for r in conn.execute(CONTEXT_SQL, (fks,)).fetchall()}
-    written = {r["asset_file_id"]: r["caption"] for r in conn.execute("SELECT asset_file_id, caption FROM social_written_captions").fetchall()}
+    written: dict[str, dict[int, str]] = {}
+    for r in conn.execute("SELECT asset_file_id, variant, caption FROM social_written_captions").fetchall():
+        written.setdefault(r["asset_file_id"], {})[r["variant"]] = r["caption"]
     launched_md5 = {r["md5"] for r in lrows if r["file_id"] in lmatch and r["md5"]}
     out, dropped = [], {"promo": 0, "internal": 0, "dup": 0}
 
@@ -215,7 +218,7 @@ def load_candidates(conn, session_factory, dry_run: bool, log=db.log, refresh: b
         copies = captions_for(extra.get("ad_copy"), bodies, product)
         return {"file_id": file_id, "name": name, "mime": mime, "md5": md5, "assignment_id": aid, "product": product, "src": src, "family_key": best, "width": d.get("width"), "height": d.get("height"),
                 "kinds": ks, "spend": spend if has else None, "roas": roas, "tier": tier, "concept": concept_key(name) if src == "ticket" else concept_key(best or name),
-                "promo": is_promo(*texts, *[a for a in (list(extra.get("ad_names") or []))]), "copies": [x for x in copies if not is_promo(x[0])], "written": written.get(file_id, ""),
+                "promo": is_promo(*texts, *[a for a in (list(extra.get("ad_names") or []))]), "copies": [x for x in copies if not is_promo(x[0])], "written": written.get(file_id, {}), "ad_texts": [x[0] for x in copies if not is_promo(x[0])][:2],
                 "ctx": {"hook": c.get("hook") or "", "on_screen": c.get("on_screen") or "", "spoken": c.get("spoken") or "", "transcript": (c.get("transcript") or c.get("fc_transcript") or "")[:900],
                         "concept": extra.get("concept_name") or c.get("concept_name") or "", "pain": extra.get("pain_point") or "", "story": extra.get("story") or "", "icp": extra.get("icp") or "",
                         "headlines": extra.get("headlines") or []}}
@@ -276,17 +279,43 @@ def pattern(conn) -> dict[str, list[dt.time]]:
     return out
 
 
-def plan(cands: list[dict], pat: dict[str, list[dt.time]], days: list[dt.date], existing: dict, used: set[str], concept_days: dict[str, list[dt.date]] | None = None) -> list[dict]:
-    """Pure: the slots to write. `existing` = {(date, time, kind): row} of slots already in the table; `used` = asset ids already placed; `concept_days` = {concept: [dates]} of slots already placed.
-    A slot that exists with an asset (or edited / not planned) is left alone and appears in no output row."""
+REPEAT_AFTER_DAYS = 30                                                                   # a ranked winner may run again as a Reel this many days after its last use
+
+
+def plan(cands: list[dict], pat: dict[str, list[dt.time]], days: list[dt.date], existing: dict, used: set[str], concept_days: dict[str, list[dt.date]] | None = None,
+         asset_days: dict[str, list[dt.date]] | None = None) -> list[dict]:
+    """Pure: the slots to write. `existing` = {(date, time, kind): row} of slots already in the table; `used` = asset ids already placed (with their dates in `asset_days`);
+    `concept_days` = {concept: [dates]} of slots already placed. A slot that exists with an asset (or edited / not planned) is left alone and appears in no output row.
+    Reels are planned first: ranked winners (best return first, products in turn), a ranked winner again once 30 days passed since its last use, then untested 9:16 video.
+    Stories and feed posts take what is left, an asset once. A Reel caption is written (variant n = the n-th use of the asset); the ad's own text is kept as reference."""
     ordered = sort_pool(cands)
-    pools = {k: {p: [c for c in ordered if c["product"] == p and k in c["kinds"] and c["file_id"] not in used] for p in PRODUCTS} for k in KINDS}
-    taken = set(used)
+    pools = {k: {p: [c for c in ordered if c["product"] == p and k in c["kinds"]] for p in PRODUCTS} for k in KINDS}
+    uses: dict[str, list[dt.date]] = {f: list((asset_days or {}).get(f, [])) for f in used}
     cdays = {k: list(v) for k, v in (concept_days or {}).items()}
     counters = {k: 0 for k in KINDS}
     out = []
-    for day in days:
-        for kind in KINDS:
+
+    def concept_clear(c, day):
+        return not (c["concept"] and any(abs((day - d).days) < CONCEPT_GAP_DAYS for d in cdays.get(c["concept"], ())))
+
+    def choose(kind, prod, day):
+        pool = pools[kind][prod]
+        unused = [c for c in pool if c["file_id"] not in uses]
+        for c in (x for x in unused if x["tier"] == 0):
+            if concept_clear(c, day):
+                return c
+        if kind == "reel":
+            for c in pool:                                                                  # a ranked winner again after 30 days (best return first)
+                ds = uses.get(c["file_id"])
+                if c["tier"] == 0 and ds and (day - max(ds)).days >= REPEAT_AFTER_DAYS and concept_clear(c, day):
+                    return c
+        for c in (x for x in unused if x["tier"] != 0):
+            if concept_clear(c, day):
+                return c
+        return None
+
+    for kind in ("reel", "feed", "story"):
+        for day in days:
             for t in pat.get(kind, []):
                 n = counters[kind]
                 counters[kind] += 1
@@ -295,35 +324,32 @@ def plan(cands: list[dict], pat: dict[str, list[dt.time]], days: list[dt.date], 
                     continue
                 pick = None
                 for off in range(len(PRODUCTS)):                                           # the product whose turn it is, else the next one with supply
-                    prod = PRODUCTS[(n + off) % len(PRODUCTS)]
-                    pool = pools[kind][prod]
-                    while pool and pool[0]["file_id"] in taken:
-                        pool.pop(0)
-                    for i, c in enumerate(pool):
-                        if c["file_id"] in taken:
-                            continue
-                        if c["concept"] and any(abs((day - d).days) < CONCEPT_GAP_DAYS for d in cdays.get(c["concept"], ())):
-                            continue
-                        pick = pool.pop(i)
-                        break
+                    pick = choose(kind, PRODUCTS[(n + off) % len(PRODUCTS)], day)
                     if pick:
                         break
-                slot = {"slot_date": day, "slot_time": t, "kind": kind, "exists": row is not None}
+                slot = {"slot_date": day, "slot_time": t, "kind": kind, "exists": row is not None, "ad_text": ""}
                 if pick is None and row is not None:
                     continue                                                                # an empty slot that stays empty: nothing to write
                 if pick is None:
-                    slot.update(asset=None, caption="", caption_source="", note="No unused asset of the right shape was left for this slot.")
+                    slot.update(asset=None, caption="", caption_source="", note="No unused asset of the right shape was left for this slot.", variant=0)
                 else:
-                    taken.add(pick["file_id"])
+                    uses.setdefault(pick["file_id"], []).append(day)
+                    variant = len(uses[pick["file_id"]])
                     if pick["concept"]:
                         cdays.setdefault(pick["concept"], []).append(day)
                     cap, src = ("", "")
-                    if kind != "story":
+                    if kind == "reel":
+                        w = (pick["written"] or {}).get(variant, "")
+                        if w and caption_ok(w, pick["product"]):
+                            cap, src = w, "written"
+                        slot["ad_text"] = pick["ad_texts"][0] if pick.get("ad_texts") else ""
+                    elif kind == "feed":
                         if pick["copies"]:
                             cap, src = pick["copies"][0]
-                        elif pick["written"] and caption_ok(pick["written"], pick["product"]):
-                            cap, src = pick["written"], "written"
-                    slot.update(asset=pick, caption=cap, caption_source=src, note="" if kind == "story" or cap else "No usable caption for this asset.")
+                        elif (pick["written"] or {}).get(1) and caption_ok(pick["written"][1], pick["product"]):
+                            cap, src = pick["written"][1], "written"
+                        slot["ad_text"] = pick["ad_texts"][0] if pick.get("ad_texts") else ""
+                    slot.update(asset=pick, caption=cap, caption_source=src, variant=variant, note="" if kind == "story" or cap else "No caption yet for this asset.")
                 out.append(slot)
     return out
 
@@ -335,16 +361,16 @@ def write(conn, slots: list[dict]) -> dict:
         vals = {"d": s["slot_date"], "t": s["slot_time"], "k": s["kind"], "prod": a["product"] if a else None, "fid": a["file_id"] if a else None, "name": a["name"] if a else "",
                 "mime": a["mime"] if a else "", "w": a["width"] if a else None, "h": a["height"] if a else None, "aid": a["assignment_id"] if a else None,
                 "sp": a["spend"] if a else None, "roas": a["roas"] if a else None, "cap": s["caption"], "src": s["caption_source"], "note": s["note"],
-                "asrc": a["src"] if a else "ticket", "fk": a["family_key"] if a else None, "ck": a["concept"] if a else ""}
+                "asrc": a["src"] if a else "ticket", "adt": s.get("ad_text", ""), "fk": a["family_key"] if a else None, "ck": a["concept"] if a else ""}
         if s["exists"]:
             n = conn.execute("UPDATE social_slots SET product=%(prod)s, asset_file_id=%(fid)s, asset_name=%(name)s, asset_mime=%(mime)s, asset_width=%(w)s, asset_height=%(h)s, asset_assignment_id=%(aid)s, "
-                             "asset_nc_spend=%(sp)s, asset_nc_roas=%(roas)s, caption=%(cap)s, caption_source=%(src)s, note=%(note)s, asset_source=%(asrc)s, asset_family_key=%(fk)s, concept_key=%(ck)s, updated_at=now() "
+                             "asset_nc_spend=%(sp)s, asset_nc_roas=%(roas)s, caption=%(cap)s, caption_source=%(src)s, note=%(note)s, asset_source=%(asrc)s, asset_family_key=%(fk)s, concept_key=%(ck)s, ad_text=%(adt)s, updated_at=now() "
                              "WHERE slot_date=%(d)s AND slot_time=%(t)s AND kind=%(k)s AND asset_file_id IS NULL AND NOT edited AND status='planned'", vals).rowcount
             upd += n
         else:
             n = conn.execute("INSERT INTO social_slots (slot_date, slot_time, kind, product, asset_file_id, asset_name, asset_mime, asset_width, asset_height, asset_assignment_id, asset_nc_spend, asset_nc_roas, caption, caption_source, note, "
-                             "asset_source, asset_family_key, concept_key) "
-                             "VALUES (%(d)s,%(t)s,%(k)s,%(prod)s,%(fid)s,%(name)s,%(mime)s,%(w)s,%(h)s,%(aid)s,%(sp)s,%(roas)s,%(cap)s,%(src)s,%(note)s,%(asrc)s,%(fk)s,%(ck)s) ON CONFLICT (slot_date, slot_time, kind) DO NOTHING", vals).rowcount
+                             "asset_source, asset_family_key, concept_key, ad_text) "
+                             "VALUES (%(d)s,%(t)s,%(k)s,%(prod)s,%(fid)s,%(name)s,%(mime)s,%(w)s,%(h)s,%(aid)s,%(sp)s,%(roas)s,%(cap)s,%(src)s,%(note)s,%(asrc)s,%(fk)s,%(ck)s,%(adt)s) ON CONFLICT (slot_date, slot_time, kind) DO NOTHING", vals).rowcount
             ins += n
     conn.commit()
     return {"inserted": ins, "filled": upd}
@@ -374,12 +400,16 @@ def run(conn, days: int, start: dt.date | None = None, dry_run: bool = False, se
     rows = conn.execute("SELECT id, slot_date, slot_time, kind, asset_file_id, edited, status, fb_post_id, ig_post_id, fb_status, ig_status, concept_key FROM social_slots WHERE slot_date BETWEEN %s AND %s", (day_list[0], day_list[-1])).fetchall()
     redo = {r["id"] for r in rows if replan and r["status"] == "planned" and not r["edited"] and not r["fb_post_id"] and not r["ig_post_id"]}
     existing = {(r["slot_date"], r["slot_time"], r["kind"]): r for r in rows if r["id"] not in redo}
-    used = {r["asset_file_id"] for r in conn.execute("SELECT id, asset_file_id FROM social_slots WHERE asset_file_id IS NOT NULL AND status <> 'skipped'").fetchall() if r["id"] not in redo}
+    adays: dict[str, list[dt.date]] = {}
+    for r in conn.execute("SELECT id, asset_file_id, slot_date FROM social_slots WHERE asset_file_id IS NOT NULL AND status <> 'skipped'").fetchall():
+        if r["id"] not in redo:
+            adays.setdefault(r["asset_file_id"], []).append(r["slot_date"])
+    used = set(adays)
     cdays: dict[str, list[dt.date]] = {}
     for r in conn.execute("SELECT id, slot_date, concept_key FROM social_slots WHERE concept_key <> '' AND status <> 'skipped'").fetchall():
         if r["id"] not in redo:
             cdays.setdefault(r["concept_key"], []).append(r["slot_date"])
-    slots = plan(cands, pat, day_list, existing, used, cdays)
+    slots = plan(cands, pat, day_list, existing, used, cdays, adays)
     st.update(start=str(day_list[0]), end=str(day_list[-1]), slots_to_write=len(slots), with_asset=sum(1 for s in slots if s["asset"]), empty=sum(1 for s in slots if not s["asset"]),
               with_caption=sum(1 for s in slots if s["caption"]), replanned=len(redo))
     for k in KINDS:
@@ -387,8 +417,10 @@ def run(conn, days: int, start: dt.date | None = None, dry_run: bool = False, se
         st[f"{k}_pool"] = sum(1 for c in cands if k in c["kinds"])
     st["feed_without_caption"] = sum(1 for s in slots if s["kind"] != "story" and s["asset"] and not s["caption"])
     st["ranked_slots"] = sum(1 for s in slots if s["asset"] and s["asset"]["tier"] == 0)
-    st["needs_captions"] = [{"file_id": s["asset"]["file_id"], "product": s["asset"]["product"], "name": s["asset"]["name"], "kind": s["kind"], **s["asset"]["ctx"]}
-                            for s in slots if s["kind"] != "story" and s["asset"] and not s["caption"]]
+    st["ranked_reels"] = sum(1 for s in slots if s["kind"] == "reel" and s["asset"] and s["asset"]["tier"] == 0)
+    st["repeat_reels"] = sum(1 for s in slots if s["kind"] == "reel" and s.get("variant", 1) > 1)
+    st["needs_captions"] = [{"key": f'{s["asset"]["file_id"]}:{s["variant"]}', "variant": s["variant"], "product": s["asset"]["product"], "name": s["asset"]["name"], "kind": s["kind"],
+                             "ad_text": s["ad_text"], **s["asset"]["ctx"]} for s in slots if s["kind"] != "story" and s["asset"] and not s["caption"]]
     if not dry_run:
         if redo:
             conn.execute("DELETE FROM social_slots WHERE id = ANY(%s)", (sorted(redo),))
@@ -403,12 +435,15 @@ def store_captions(conn, items: dict[str, str]) -> int:
     prod = {r["file_id"]: r["product"] for r in conn.execute("SELECT drive_file_id AS file_id, product FROM social_launched_files").fetchall()}
     prod.update({r["file_id"]: r["product"] for r in conn.execute("SELECT dest_file_id AS file_id, a.product FROM asset_sync_files f JOIN creative_priorities_assignments a ON a.id = f.assignment_id WHERE COALESCE(dest_file_id,'') <> ''").fetchall()})
     n = 0
-    for fid, cap in items.items():
+    for key, cap in items.items():
+        fid, _, v = key.partition(":")
+        variant = int(v or 1)
         cap = cap.strip()
         p = prod.get(fid)
-        if not p or not caption_ok(cap, p) or is_promo(cap) or cap.count("#") > 3 or len([x for x in cap.splitlines() if x.strip()]) > 5:
-            raise ValueError(f"caption for {fid} is not allowed: {cap[:80]!r}")
-        conn.execute("INSERT INTO social_written_captions (asset_file_id, caption, product) VALUES (%s,%s,%s) ON CONFLICT (asset_file_id) DO UPDATE SET caption=EXCLUDED.caption, written_at=now()", (fid, cap, p))
+        lines = [x for x in cap.splitlines() if x.strip()]
+        if (not p or not caption_ok(cap, p) or is_promo(cap) or cap.count("#") > 3 or not 2 <= len(lines) <= 5 or "link in bio" not in cap.lower()):
+            raise ValueError(f"caption for {key} is not allowed: {cap[:80]!r}")
+        conn.execute("INSERT INTO social_written_captions (asset_file_id, variant, caption, product) VALUES (%s,%s,%s,%s) ON CONFLICT (asset_file_id, variant) DO UPDATE SET caption=EXCLUDED.caption, written_at=now()", (fid, variant, cap, p))
         n += 1
     conn.commit()
     return n
