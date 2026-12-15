@@ -4486,3 +4486,33 @@ rel("public.brain_audit", group="ops", kind="table",
     cols={"id": "Primary key (bigserial).", "at": "When the call finished.", "actor": "Who called: a login name, 'brain:<username>' (brain key), 'brain:open-app:<prefix>' (open-app brain key) or 'key:<name>' (API key).",
           "tool": "Tool name: catalog, describe, search, metric, freshness, sql, past_questions or app_map.", "duration_ms": "How long the tool ran, in milliseconds.",
           "row_count": "Rows (or hits) returned; NULL when the tool returns no list.", "ok": "True when the tool answered, false when it failed or the input was rejected."})
+
+# ---------------------------------------------------------------------------------------------------------------------------- organic social scheduler (migration 313)
+rel("public.social_slot_config", group="creative", kind="table",
+    purpose="The daily posting pattern for organic social: one row per post a day (kind and Pacific clock time). Change it here and the next etl.social_plan run uses it; no code change.",
+    grain="one row per (kind, local_time)", source="seeded by migration 313, edited by hand", refresh="static", coverage="n/a",
+    caveats=["Josh 2026-12-14: 2 feed + 3 story slots a day, no Reels; kind reel is supported but has no active row.", "Turning a row off does not delete slots already planned."],
+    cols={'id': 'Primary key.', 'kind': 'feed | reel | story.', 'local_time': 'Pacific clock time of the post.', 'active': 'false = the planner ignores this row.', 'created_at': 'When the row was added.'},
+    examples=[])
+rel("public.social_slots", group="creative", kind="table",
+    purpose="Organic social calendar: one row per post, published to both the Lonvera Facebook Page and its linked Instagram account.",
+    grain="one row per (slot_date, slot_time, kind), Pacific", source="etl.social_plan fills it; the /social page edits it; etl.social_publish publishes it", refresh="planner on demand; publisher every 15 minutes (cron service social)", coverage="from 2026-12-15",
+    caveats=["Nothing is published unless the Railway variable SOCIAL_PUBLISH_ENABLED is on AND a slot is approved.", "asset_nc_roas is the Upstack new-customer return of the ad the asset ran in (lifetime, only when spend >= $500), NULL = never ranked.", "fb_post_id / ig_post_id set means that platform is done: a retry never posts twice."],
+    cols={'id': 'Primary key.', 'slot_date': 'Pacific date of the post.', 'slot_time': 'Pacific clock time of the post.', 'kind': 'feed | reel | story.', 'product': 'vita-bull | beef-liver | boneflex (rotated evenly), NULL when no asset was found.',
+          'asset_file_id': 'Drive file id in the folder Lonvera - Assets.', 'asset_name': 'File name of the asset.', 'asset_mime': 'Mime type of the asset (image/* or video/*).', 'asset_width': 'Pixel width reported by Drive.',
+          'asset_height': 'Pixel height reported by Drive.', 'asset_assignment_id': 'creative_priorities_assignments.id of the ticket the file came from.',
+          'asset_nc_spend': "Lifetime Meta spend of the ticket's launched ads (Upstack new-customer basis), NULL when none launched.", 'asset_nc_roas': 'Lifetime Upstack new-customer revenue / spend of those ads; set only when spend >= 500.',
+          'caption': "Post text (the ad's own primary text). Empty for Stories.", 'caption_source': 'ticket_ad_copy | family_content | manual | empty.', 'status': 'planned | approved | skipped | published | failed. Only approved slots are published.',
+          'edited': 'true once a person changed the slot (asset, caption, status): the planner never touches it again.', 'fb_post_id': 'Facebook post / photo / video / story id once published.',
+          'fb_status': 'empty = not tried | done | failed.', 'fb_attempts': 'Publish attempts on Facebook (3 at most).', 'fb_error': 'Last Facebook error text, no tokens.',
+          'ig_container_id': 'Instagram media container id, kept so a retry resumes instead of creating a second container.', 'ig_post_id': 'Instagram media id once published.',
+          'ig_status': 'empty = not tried | done | failed.', 'ig_attempts': 'Publish attempts on Instagram (3 at most).', 'ig_error': 'Last Instagram error text, no tokens.',
+          'note': 'Plain-English note: why the slot is empty, why it failed.', 'published_at': 'When both platforms were done.', 'created_at': 'When the planner created the slot.', 'updated_at': 'Last change.'},
+    examples=[])
+rel("public.social_asset_dims", group="creative", kind="table",
+    purpose="Plumbing: pixel size and length of Drive files in Lonvera - Assets, read once from Drive so the social planner can tell feed shapes (1:1, 4:5) from 9:16.",
+    grain="one row per Drive file id", source="etl.social_plan (Drive files.get)", refresh="on demand, never re-read", coverage="files tied to Production tickets",
+    caveats=["width and height are NULL when Drive has not processed the file yet."],
+    cols={'drive_file_id': 'Drive file id (primary key).', 'width': 'Pixel width, NULL if unknown.', 'height': 'Pixel height, NULL if unknown.', 'duration_ms': 'Video length in milliseconds, NULL for images.', 'mime': 'Mime type.',
+          'size_bytes': 'File size in bytes.', 'name': 'File name.', 'checked_at': 'When Drive was asked.'},
+    examples=[])

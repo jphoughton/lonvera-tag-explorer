@@ -1,0 +1,110 @@
+"""Shared pieces of the organic social scheduler (docs/SOCIAL.md): slot kinds, products, caption rules, the signed media link and the on/off switches.
+
+Used by etl/social_plan.py (fills the calendar), etl/social_publish.py (publishes due slots) and app/social.py (the /social page and the media route).
+No Meta call lives here."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import time
+from zoneinfo import ZoneInfo
+
+PT = ZoneInfo("America/Los_Angeles")
+KINDS = ("feed", "reel", "story")
+PRODUCTS = ("vita-bull", "beef-liver", "boneflex")
+PRODUCT_LABELS = {"vita-bull": "Vital Bull", "beef-liver": "Beef Liver", "boneflex": "Boneflex"}
+PAGE_ID = "161085663758792"
+DEFAULT_BASE_URL = "https://web-production-358da.up.railway.app"
+MEDIA_TTL_S = 3600
+IG_CAPTION_MAX = 2200
+RANK_MIN_SPEND = 500.0                      # an ad family counts as ranked only with this much lifetime Meta spend (Upstack new-customer basis)
+HEART_KIDNEY = re.compile(r"\b(hearts?|kidneys?)\b", re.I)
+
+
+def caption_ok(text: str, product: str | None) -> bool:
+    """Vital Bull's organs are testicle, liver, prostate and bone marrow only: a Vital Bull caption that names heart or kidney is never used. No other caption rule."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    return not (product == "vita-bull" and HEART_KIDNEY.search(t))
+
+
+def ig_caption(text: str) -> str:
+    """Instagram takes 2,200 characters: cut on a paragraph (else a sentence, else a word) boundary, never mid-word."""
+    t = (text or "").strip()
+    if len(t) <= IG_CAPTION_MAX:
+        return t
+    cut = t[:IG_CAPTION_MAX]
+    for sep in ("\n\n", "\n", ". ", " "):
+        i = cut.rfind(sep)
+        if i >= IG_CAPTION_MAX * 0.6:
+            return cut[:i].rstrip()
+    return cut.rstrip()
+
+
+# ---------------------------------------------------------------------------------------------------------------- signed media link
+def _b64(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).decode().rstrip("=")
+
+
+def _unb64(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def media_secret() -> bytes:
+    s = os.environ.get("SOCIAL_MEDIA_SECRET") or os.environ.get("SECRET_KEY") or ""
+    if not s:
+        raise RuntimeError("SECRET_KEY (or SOCIAL_MEDIA_SECRET) is required to sign social media links")
+    return ("social-media:" + s).encode()
+
+
+def sign_media(file_id: str, ttl: int = MEDIA_TTL_S, now: float | None = None, secret: bytes | None = None) -> str:
+    """A short-lived token for one Drive file: base64url({f: id, e: expiry}) + '.' + HMAC-SHA256. It names exactly one file and expires, so the route cannot list or read anything else."""
+    body = _b64(json.dumps({"f": file_id, "e": int((now if now is not None else time.time()) + ttl)}, separators=(",", ":")).encode())
+    sig = _b64(hmac.new(secret or media_secret(), body.encode(), hashlib.sha256).digest())
+    return f"{body}.{sig}"
+
+
+def verify_media(token: str, now: float | None = None, secret: bytes | None = None) -> str | None:
+    """The Drive file id the token was made for, or None when it is malformed, forged or expired."""
+    try:
+        body, sig = token.split(".", 1)
+        good = _b64(hmac.new(secret or media_secret(), body.encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(sig, good):
+            return None
+        d = json.loads(_unb64(body))
+        if not isinstance(d, dict) or int(d["e"]) < (now if now is not None else time.time()):
+            return None
+        fid = str(d["f"])
+        return fid if re.fullmatch(r"[A-Za-z0-9_-]{10,80}", fid) else None
+    except Exception:                                                                    # noqa: BLE001 - any bad token is simply "no"
+        return None
+
+
+def media_url(file_id: str, base: str | None = None, **kw) -> str:
+    return f"{(base or os.environ.get('SOCIAL_MEDIA_BASE_URL') or DEFAULT_BASE_URL).rstrip('/')}/social-media/{sign_media(file_id, **kw)}"
+
+
+# ---------------------------------------------------------------------------------------------------------------- switches
+def publish_enabled(env=None) -> bool:
+    return str((env if env is not None else os.environ).get("SOCIAL_PUBLISH_ENABLED") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def token_present(env=None) -> bool:
+    return bool(((env if env is not None else os.environ).get("META_PAGE_TOKEN") or "").strip())
+
+
+def heartbeat_key() -> str:
+    return "social_publish_status"
+
+
+def drive_session():
+    """Read-only Drive session on the service account (never prints credentials)."""
+    from google.auth.transport.requests import AuthorizedSession
+    from google.oauth2 import service_account
+    from .drive_io import SCOPES, _info
+    return AuthorizedSession(service_account.Credentials.from_service_account_info(_info(), scopes=SCOPES))

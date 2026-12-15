@@ -143,7 +143,7 @@ One section per relation, grouped as in the table below. Column types, nullabili
 | Upstack attribution of Meta orders (the Meta \| Upstack switch) | [`public.upstack_attr_days`](#publicupstack_attr_days), [`public.upstack_attr_daily`](#publicupstack_attr_daily), [`public.upstack_campaign_daily`](#publicupstack_campaign_daily), [`public.upstack_channel_daily`](#publicupstack_channel_daily), [`public.upstack_unmapped_daily`](#publicupstack_unmapped_daily), [`public.ad_daily_upstack`](#publicad_daily_upstack), [`public.ad_daily_upstack_nc`](#publicad_daily_upstack_nc), [`public.ad_daily_upstack_all`](#publicad_daily_upstack_all), [`public.meta_ad_lifetime_upstack_nc`](#publicmeta_ad_lifetime_upstack_nc), [`public.meta_ad_lifetime_upstack_all`](#publicmeta_ad_lifetime_upstack_all), [`public.page_visits_daily`](#publicpage_visits_daily), [`public.page_ad_visits`](#publicpage_ad_visits), [`public.page_checkout_daily`](#publicpage_checkout_daily), [`public.nc_funnel_values`](#publicnc_funnel_values), [`public.checkout_starts_daily`](#publiccheckout_starts_daily), [`public.landing_funnel`](#publiclanding_funnel), [`public.lp_funnel_daily`](#publiclp_funnel_daily), [`public.lp_funnel_checkout_daily`](#publiclp_funnel_checkout_daily), [`public.lp_checkout_daily`](#publiclp_checkout_daily), [`public.lp_store_daily`](#publiclp_store_daily) |
 | Google Ads (campaign grain, from Upstack) | [`public.upstack_google_campaigns`](#publicupstack_google_campaigns), [`public.upstack_google_channel_daily`](#publicupstack_google_channel_daily), [`public.upstack_google_attr_daily`](#publicupstack_google_attr_daily), [`public.upstack_google_days`](#publicupstack_google_days), [`public.google_daily`](#publicgoogle_daily) |
 | Actual orders: the business's real new-customer revenue | [`public.upstack_orders_daily`](#publicupstack_orders_daily), [`public.expandfi_type_cache`](#publicexpandfi_type_cache), [`public.nc_by_country_daily`](#publicnc_by_country_daily), [`public.shopify_orders`](#publicshopify_orders), [`public.shopify_order_lines`](#publicshopify_order_lines), [`public.landing_new_orders`](#publiclanding_new_orders) |
-| Creative tracker, tags, hooks, content | [`public.products`](#publicproducts), [`public.taxonomy_lines`](#publictaxonomy_lines), [`public.line_ingredients`](#publicline_ingredients), [`public.tracker_rows`](#publictracker_rows), [`public.ad_tags`](#publicad_tags), [`public.ad_hooks`](#publicad_hooks), [`public.family_content`](#publicfamily_content), [`public.creative_assets`](#publiccreative_assets), [`public.creative_priorities_snapshots`](#publiccreative_priorities_snapshots), [`public.creative_priorities_views`](#publiccreative_priorities_views), [`public.creative_priorities_manual`](#publiccreative_priorities_manual), [`public.creative_priorities_assignments`](#publiccreative_priorities_assignments), [`public.creative_priorities_assignment_events`](#publiccreative_priorities_assignment_events), [`public.creative_priorities_assignment_comments`](#publiccreative_priorities_assignment_comments), [`public.creative_priorities_vendor_capacity`](#publiccreative_priorities_vendor_capacity), [`public.creative_ad_transcripts`](#publiccreative_ad_transcripts), [`public.creative_formats`](#publiccreative_formats), [`public.creative_backlog`](#publiccreative_backlog), [`public.creative_whiteboard_picks`](#publiccreative_whiteboard_picks), [`public.creative_whiteboard_events`](#publiccreative_whiteboard_events), [`public.creative_cut_views`](#publiccreative_cut_views), [`public.creative_priorities_vendor_links`](#publiccreative_priorities_vendor_links), [`public.asset_sync_links`](#publicasset_sync_links), [`public.asset_sync_files`](#publicasset_sync_files), [`public.asset_sync_known_md5`](#publicasset_sync_known_md5), [`public.ad_family_line_tags`](#publicad_family_line_tags), [`public.creative_launch_settings`](#publiccreative_launch_settings), [`public.creative_launch_pages`](#publiccreative_launch_pages), [`public.creative_launch_vendor_prefixes`](#publiccreative_launch_vendor_prefixes), [`public.creative_launch_drafts`](#publiccreative_launch_drafts), [`public.creative_launch_jobs`](#publiccreative_launch_jobs), [`public.creative_launch_ads`](#publiccreative_launch_ads), [`public.creative_launch_adsets`](#publiccreative_launch_adsets), [`public.creative_launch_audit`](#publiccreative_launch_audit) |
+| Creative tracker, tags, hooks, content | [`public.products`](#publicproducts), [`public.taxonomy_lines`](#publictaxonomy_lines), [`public.line_ingredients`](#publicline_ingredients), [`public.tracker_rows`](#publictracker_rows), [`public.ad_tags`](#publicad_tags), [`public.ad_hooks`](#publicad_hooks), [`public.family_content`](#publicfamily_content), [`public.creative_assets`](#publiccreative_assets), [`public.creative_priorities_snapshots`](#publiccreative_priorities_snapshots), [`public.creative_priorities_views`](#publiccreative_priorities_views), [`public.creative_priorities_manual`](#publiccreative_priorities_manual), [`public.creative_priorities_assignments`](#publiccreative_priorities_assignments), [`public.creative_priorities_assignment_events`](#publiccreative_priorities_assignment_events), [`public.creative_priorities_assignment_comments`](#publiccreative_priorities_assignment_comments), [`public.creative_priorities_vendor_capacity`](#publiccreative_priorities_vendor_capacity), [`public.creative_ad_transcripts`](#publiccreative_ad_transcripts), [`public.creative_formats`](#publiccreative_formats), [`public.creative_backlog`](#publiccreative_backlog), [`public.creative_whiteboard_picks`](#publiccreative_whiteboard_picks), [`public.creative_whiteboard_events`](#publiccreative_whiteboard_events), [`public.creative_cut_views`](#publiccreative_cut_views), [`public.creative_priorities_vendor_links`](#publiccreative_priorities_vendor_links), [`public.asset_sync_links`](#publicasset_sync_links), [`public.asset_sync_files`](#publicasset_sync_files), [`public.asset_sync_known_md5`](#publicasset_sync_known_md5), [`public.ad_family_line_tags`](#publicad_family_line_tags), [`public.creative_launch_settings`](#publiccreative_launch_settings), [`public.creative_launch_pages`](#publiccreative_launch_pages), [`public.creative_launch_vendor_prefixes`](#publiccreative_launch_vendor_prefixes), [`public.creative_launch_drafts`](#publiccreative_launch_drafts), [`public.creative_launch_jobs`](#publiccreative_launch_jobs), [`public.creative_launch_ads`](#publiccreative_launch_ads), [`public.creative_launch_adsets`](#publiccreative_launch_adsets), [`public.creative_launch_audit`](#publiccreative_launch_audit), [`public.social_slot_config`](#publicsocial_slot_config), [`public.social_slots`](#publicsocial_slots), [`public.social_asset_dims`](#publicsocial_asset_dims) |
 | Derived creative-family roll-ups (rebuilt in full by etl.build_metrics) | [`public.family_daily`](#publicfamily_daily), [`public.family_daily_active`](#publicfamily_daily_active), [`public.family_daily_upstack_nc`](#publicfamily_daily_upstack_nc), [`public.family_daily_active_upstack_nc`](#publicfamily_daily_active_upstack_nc), [`public.family_daily_upstack_all`](#publicfamily_daily_upstack_all), [`public.family_daily_active_upstack_all`](#publicfamily_daily_active_upstack_all), [`public.ad_metrics`](#publicad_metrics), [`public.ad_metrics_upstack_nc`](#publicad_metrics_upstack_nc), [`public.ad_metrics_upstack_all`](#publicad_metrics_upstack_all), [`public.creative_stage_moves`](#publiccreative_stage_moves), [`public.creative_stage_moves_upstack_nc`](#publiccreative_stage_moves_upstack_nc), [`public.creative_stage_moves_upstack_all`](#publiccreative_stage_moves_upstack_all), [`public.creative_scaling_placements`](#publiccreative_scaling_placements), [`public.creative_scaling_placements_upstack_nc`](#publiccreative_scaling_placements_upstack_nc), [`public.creative_scaling_placements_upstack_all`](#publiccreative_scaling_placements_upstack_all), [`public.scaling_benchmarks`](#publicscaling_benchmarks), [`public.competitor_brands`](#publiccompetitor_brands), [`public.competitor_ads`](#publiccompetitor_ads), [`public.competitor_concept_class`](#publiccompetitor_concept_class), [`public.competitor_concepts`](#publiccompetitor_concepts), [`public.competitor_posts`](#publiccompetitor_posts), [`public.competitor_ad_media`](#publiccompetitor_ad_media), [`public.competitor_landing_pages`](#publiccompetitor_landing_pages), [`public.competitor_lp_media`](#publiccompetitor_lp_media), [`public.competitor_ad_lp`](#publiccompetitor_ad_lp), [`public.ad_transcript`](#publicad_transcript), [`public.ad_learning_tags`](#publicad_learning_tags), [`public.ad_family_lp`](#publicad_family_lp), [`public.competitor_ad_video`](#publiccompetitor_ad_video), [`public.competitor_ad_transcript`](#publiccompetitor_ad_transcript), [`public.competitor_ad_tags`](#publiccompetitor_ad_tags), [`public.unmatched_meta`](#publicunmatched_meta), [`public.unmatched_meta_upstack_nc`](#publicunmatched_meta_upstack_nc), [`public.unmatched_meta_upstack_all`](#publicunmatched_meta_upstack_all) |
 | Pipeline bookkeeping | [`public.alert_state`](#publicalert_state), [`public.etl_runs`](#publicetl_runs), [`public.app_meta`](#publicapp_meta), [`public.api_keys`](#publicapi_keys), [`public.klaviyo_campaigns`](#publicklaviyo_campaigns), [`public.klaviyo_flows`](#publicklaviyo_flows), [`public.klaviyo_flow_messages`](#publicklaviyo_flow_messages), [`public.klaviyo_daily`](#publicklaviyo_daily), [`public.klaviyo_message_content`](#publicklaviyo_message_content), [`public.klaviyo_message_performance`](#publicklaviyo_message_performance), [`public.landing_page_ad_checks`](#publiclanding_page_ad_checks), [`public.brain_keys`](#publicbrain_keys), [`public.brain_audit`](#publicbrain_audit) |
 | Projection pacing feeds (daily actuals read by the Projections module; sheet-fed today, direct feeds in shadow) | [`public.proj_feed_config`](#publicproj_feed_config), [`public.proj_feed_runs`](#publicproj_feed_runs), [`public.proj_feed_attempts`](#publicproj_feed_attempts), [`public.proj_feed_verify`](#publicproj_feed_verify), [`public.proj_feed_verify_runs`](#publicproj_feed_verify_runs), [`public.proj_feed_levers`](#publicproj_feed_levers), [`public.proj_feed_orders`](#publicproj_feed_orders), [`public.proj_feedx_orders`](#publicproj_feedx_orders), [`public.proj_feed_amazon`](#publicproj_feed_amazon), [`public.proj_feedx_amazon`](#publicproj_feedx_amazon), [`public.proj_feed_platform`](#publicproj_feed_platform), [`public.proj_feedx_platform`](#publicproj_feedx_platform), [`public.proj_feed_attribution`](#publicproj_feed_attribution), [`public.proj_feedx_attribution`](#publicproj_feedx_attribution), [`public.proj_feed_traffic`](#publicproj_feed_traffic), [`public.proj_feedx_traffic`](#publicproj_feedx_traffic), [`public.proj_feed_meta_reach`](#publicproj_feed_meta_reach), [`public.proj_feedx_meta_reach`](#publicproj_feedx_meta_reach), [`public.proj_feed_product_reach`](#publicproj_feed_product_reach), [`public.proj_feedx_product_reach`](#publicproj_feedx_product_reach), [`public.proj_feed_nc_product`](#publicproj_feed_nc_product), [`public.proj_feedx_nc_product`](#publicproj_feedx_nc_product), [`public.proj_feed_anyclick`](#publicproj_feed_anyclick), [`public.proj_feedx_anyclick`](#publicproj_feedx_anyclick), [`public.proj_feed_bids`](#publicproj_feed_bids), [`public.proj_feedx_bids`](#publicproj_feedx_bids), [`public.proj_feed_meta_day`](#publicproj_feed_meta_day), [`public.proj_feed_meta_product`](#publicproj_feed_meta_product), [`public.proj_pacing_hourly`](#publicproj_pacing_hourly), [`public.proj_pacing_setting`](#publicproj_pacing_setting), [`public.proj_units_daily`](#publicproj_units_daily), [`public.proj_feedx_units_daily`](#publicproj_feedx_units_daily), [`public.proj_demand_snapshot`](#publicproj_demand_snapshot), [`public.proj_feedx_demand_snapshot`](#publicproj_feedx_demand_snapshot), [`public.proj_feedx_intl_nonus_daily`](#publicproj_feedx_intl_nonus_daily), [`public.proj_feed_nc_hourly`](#publicproj_feed_nc_hourly), [`public.proj_live_today_snapshots`](#publicproj_live_today_snapshots), [`public.proj_amazon_mtd_snapshots`](#publicproj_amazon_mtd_snapshots), [`public.proj_feedx_intl_estimate`](#publicproj_feedx_intl_estimate), [`public.proj_meta_spend_monthly`](#publicproj_meta_spend_monthly) |
@@ -8273,6 +8273,97 @@ SELECT count(*) AS md5s FROM public.asset_sync_known_md5;
 | `action` | text | no | Short action name. |
 | `assignment_id` | bigint | yes | Assignment the action concerns; NULL when none. No foreign key, so the log outlives its subject. |
 | `detail` | jsonb | yes | Action details as JSON, never containing a token. |
+
+### public.social_slot_config
+
+*table*
+
+**Purpose.** The daily posting pattern for organic social: one row per post a day (kind and Pacific clock time). Change it here and the next etl.social_plan run uses it; no code change.
+
+- **Grain:** primary key `(id)`; one row per (kind, local_time)
+- **Source:** seeded by migration 313, edited by hand
+- **Refresh:** static
+- **Coverage:** n/a
+- **Caveat:** Josh 2026-12-14: 2 feed + 3 story slots a day, no Reels; kind reel is supported but has no active row.
+- **Caveat:** Turning a row off does not delete slots already planned.
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `id` | integer | no | Primary key. |
+| `kind` | text | no | feed \| reel \| story. |
+| `local_time` | time without time zone | no | Pacific clock time of the post. |
+| `active` | boolean | no | false = the planner ignores this row. |
+| `created_at` | timestamptz | no | When the row was added. |
+
+### public.social_slots
+
+*table*
+
+**Purpose.** Organic social calendar: one row per post, published to both the Lonvera Facebook Page and its linked Instagram account.
+
+- **Grain:** primary key `(id)`; one row per (slot_date, slot_time, kind), Pacific
+- **Source:** etl.social_plan fills it; the /social page edits it; etl.social_publish publishes it
+- **Refresh:** planner on demand; publisher every 15 minutes (cron service social)
+- **Coverage:** from 2026-12-15
+- **Caveat:** Nothing is published unless the Railway variable SOCIAL_PUBLISH_ENABLED is on AND a slot is approved.
+- **Caveat:** asset_nc_roas is the Upstack new-customer return of the ad the asset ran in (lifetime, only when spend >= $500), NULL = never ranked.
+- **Caveat:** fb_post_id / ig_post_id set means that platform is done: a retry never posts twice.
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `id` | bigint | no | Primary key. |
+| `slot_date` | date | no | Pacific date of the post. |
+| `slot_time` | time without time zone | no | Pacific clock time of the post. |
+| `kind` | text | no | feed \| reel \| story. |
+| `product` | text | yes | vita-bull \| beef-liver \| boneflex (rotated evenly), NULL when no asset was found. |
+| `asset_file_id` | text | yes | Drive file id in the folder Lonvera - Assets. |
+| `asset_name` | text | no | File name of the asset. |
+| `asset_mime` | text | no | Mime type of the asset (image/* or video/*). |
+| `asset_width` | integer | yes | Pixel width reported by Drive. |
+| `asset_height` | integer | yes | Pixel height reported by Drive. |
+| `asset_assignment_id` | bigint | yes | creative_priorities_assignments.id of the ticket the file came from. |
+| `asset_nc_spend` | numeric(14,2) | yes | Lifetime Meta spend of the ticket's launched ads (Upstack new-customer basis), NULL when none launched. |
+| `asset_nc_roas` | numeric(8,3) | yes | Lifetime Upstack new-customer revenue / spend of those ads; set only when spend >= 500. |
+| `caption` | text | no | Post text (the ad's own primary text). Empty for Stories. |
+| `caption_source` | text | no | ticket_ad_copy \| family_content \| manual \| empty. |
+| `status` | text | no | planned \| approved \| skipped \| published \| failed. Only approved slots are published. |
+| `edited` | boolean | no | true once a person changed the slot (asset, caption, status): the planner never touches it again. |
+| `fb_post_id` | text | yes | Facebook post / photo / video / story id once published. |
+| `fb_status` | text | no | empty = not tried \| done \| failed. |
+| `fb_attempts` | integer | no | Publish attempts on Facebook (3 at most). |
+| `fb_error` | text | no | Last Facebook error text, no tokens. |
+| `ig_container_id` | text | yes | Instagram media container id, kept so a retry resumes instead of creating a second container. |
+| `ig_post_id` | text | yes | Instagram media id once published. |
+| `ig_status` | text | no | empty = not tried \| done \| failed. |
+| `ig_attempts` | integer | no | Publish attempts on Instagram (3 at most). |
+| `ig_error` | text | no | Last Instagram error text, no tokens. |
+| `note` | text | no | Plain-English note: why the slot is empty, why it failed. |
+| `published_at` | timestamptz | yes | When both platforms were done. |
+| `created_at` | timestamptz | no | When the planner created the slot. |
+| `updated_at` | timestamptz | no | Last change. |
+
+### public.social_asset_dims
+
+*table*
+
+**Purpose.** Plumbing: pixel size and length of Drive files in Lonvera - Assets, read once from Drive so the social planner can tell feed shapes (1:1, 4:5) from 9:16.
+
+- **Grain:** primary key `(drive_file_id)`; one row per Drive file id
+- **Source:** etl.social_plan (Drive files.get)
+- **Refresh:** on demand, never re-read
+- **Coverage:** files tied to Production tickets
+- **Caveat:** width and height are NULL when Drive has not processed the file yet.
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `drive_file_id` | text | no | Drive file id (primary key). |
+| `width` | integer | yes | Pixel width, NULL if unknown. |
+| `height` | integer | yes | Pixel height, NULL if unknown. |
+| `duration_ms` | integer | yes | Video length in milliseconds, NULL for images. |
+| `mime` | text | no | Mime type. |
+| `size_bytes` | bigint | yes | File size in bytes. |
+| `name` | text | no | File name. |
+| `checked_at` | timestamptz | no | When Drive was asked. |
 
 ## Derived creative-family roll-ups (rebuilt in full by etl.build_metrics)
 

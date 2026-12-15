@@ -74,6 +74,14 @@
    "source": "scripts/deploy/run_live.sh; no apply script in the repo, so the schedule is not verifiable here (project notes say hourly)"
   },
   {
+   "name": "social",
+   "kind": "cron",
+   "start": "scripts/deploy/run_social.sh",
+   "schedule": "*/15 * * * *",
+   "healthcheck": null,
+   "source": "scripts/deploy/apply_social_service.py"
+  },
+  {
    "name": "tagging",
    "kind": "cron",
    "start": "scripts/deploy/run_tagging.sh",
@@ -351,6 +359,14 @@
    "service": "alerts",
    "order": 1,
    "module": "etl.alerts",
+   "args": "",
+   "fatal": true,
+   "note": ""
+  },
+  {
+   "service": "social",
+   "order": 1,
+   "module": "etl.social_publish",
    "args": "",
    "fatal": true,
    "note": ""
@@ -670,6 +686,18 @@
    "summary": "Order-level Shopify orders of the last 120 days (rolling) into Postgres: tables shopify_orders and shopify_order_lines (migration 210)."
   },
   {
+   "module": "etl.social_common",
+   "summary": "Shared pieces of the organic social scheduler (docs/SOCIAL.md): slot kinds, products, caption rules, the signed media link and the on/off switches."
+  },
+  {
+   "module": "etl.social_plan",
+   "summary": "Social planner: fill the organic social calendar (social_slots) from the posting pattern (social_slot_config)."
+  },
+  {
+   "module": "etl.social_publish",
+   "summary": "Social publisher: publish due, approved slots of social_slots to the Lonvera Facebook Page and its linked Instagram account."
+  },
+  {
    "module": "etl.stage_moves",
    "summary": "Rebuild the Test to scale tables (creative_stage_moves*, creative_scaling_placements*) from family_daily / ad_daily in ONE transaction."
   },
@@ -909,6 +937,13 @@
    "url_pattern": "/promotions",
    "page_function": "promotionsPage",
    "js_file": "app/static/js/pages/promotions.js",
+   "public": false,
+   "bare": false
+  },
+  {
+   "url_pattern": "/social",
+   "page_function": "socialPage",
+   "js_file": "app/static/js/pages/social.js",
    "public": false,
    "bare": false
   },
@@ -3848,6 +3883,105 @@
    "summary": "Test to scale, the simple views: view=should_scale (testing creatives that look good enough to move; min_test_spend, min_purchases, bar_pct), view=should_kill (live testing"
   },
   {
+   "rule": "/api/social/approve",
+   "methods": [
+    "POST"
+   ],
+   "kind": "api",
+   "endpoint": "social.approve_range",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "Approve every planned slot with an asset in a date range: {from, to, kind?, product?}. Returns how many."
+  },
+  {
+   "rule": "/api/social/slots",
+   "methods": [
+    "GET"
+   ],
+   "kind": "api",
+   "endpoint": "social.slots",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "Slots in a date range ({from, to} Pacific dates, default today + 14 days) with optional kind / product / status filters, plus counts of the whole range by kind, product and status."
+  },
+  {
+   "rule": "/api/social/slots/<int:sid>/approve",
+   "methods": [
+    "POST"
+   ],
+   "kind": "api",
+   "endpoint": "social.approve",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": ""
+  },
+  {
+   "rule": "/api/social/slots/<int:sid>/caption",
+   "methods": [
+    "POST"
+   ],
+   "kind": "api",
+   "endpoint": "social.set_caption",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": ""
+  },
+  {
+   "rule": "/api/social/slots/<int:sid>/skip",
+   "methods": [
+    "POST"
+   ],
+   "kind": "api",
+   "endpoint": "social.skip",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": ""
+  },
+  {
+   "rule": "/api/social/slots/<int:sid>/swap",
+   "methods": [
+    "POST"
+   ],
+   "kind": "api",
+   "endpoint": "social.swap",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "Replace the asset with the next best unused one of the right shape (same product first), with that ticket's caption. Marks the slot edited so the planner leaves it alone."
+  },
+  {
+   "rule": "/api/social/slots/<int:sid>/unskip",
+   "methods": [
+    "POST"
+   ],
+   "kind": "api",
+   "endpoint": "social.unskip",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": ""
+  },
+  {
+   "rule": "/api/social/status",
+   "methods": [
+    "GET"
+   ],
+   "kind": "api",
+   "endpoint": "social.status",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "Is publishing on, is the token there (what the `social` service last reported), and the totals."
+  },
+  {
+   "rule": "/api/social/thumb/<int:slot_id>",
+   "methods": [
+    "GET"
+   ],
+   "kind": "api",
+   "endpoint": "social.thumb",
+   "auth": "signed-in session or API key",
+   "auth_exempt": false,
+   "summary": "A small picture of the slot's asset, read from Drive's own thumbnail. The browser keeps it for a day."
+  },
+  {
    "rule": "/api/source/tieout",
    "methods": [
     "GET"
@@ -4244,6 +4378,28 @@
    "auth": "none (HTML page or health check; its data calls are protected)",
    "auth_exempt": true,
    "summary": ""
+  },
+  {
+   "rule": "/social",
+   "methods": [
+    "GET"
+   ],
+   "kind": "page",
+   "endpoint": "shell:/social",
+   "auth": "none (HTML page or health check; its data calls are protected)",
+   "auth_exempt": true,
+   "summary": ""
+  },
+  {
+   "rule": "/social-media/<token>",
+   "methods": [
+    "GET"
+   ],
+   "kind": "other",
+   "endpoint": "social.media",
+   "auth": "none (HTML page or health check; its data calls are protected)",
+   "auth_exempt": true,
+   "summary": "Stream one Drive file to Meta. Public: the HMAC token (about 1 hour) is the access, and it names exactly one file. Range requests are passed through so video fetches resume."
   },
   {
    "rule": "/trends",

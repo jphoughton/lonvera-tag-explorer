@@ -29,6 +29,7 @@ Live URL: https://web-production-358da.up.railway.app
 | `live` | Hourly Upstack pull of the Pacific day so far into `proj_live_today_snapshots` | `scripts/deploy/run_live.sh` (`python -m etl.live_today`) | `0 * * * *` (from project notes; the repo has no `apply_live_service.py`, so UNVERIFIED in-repo) | `run_live.sh`, `etl/live_today.py` |
 | `breakdowns` | Meta Insights breakdowns at ad grain (age, gender, country, region, placement, hour ...): resumable 365-day backfill then a daily trailing-7 catch-up; read API `/api/meta/breakdowns`, view `analytics.meta_breakdown_daily` | `scripts/deploy/run_breakdowns.sh` (`python -m etl.meta_breakdowns --auto`) | `0 */2 * * *` (proposed; no apply script in the repo, so UNVERIFIED) | `docs/META_BREAKDOWNS.md`, `etl/meta_breakdowns.py` |
 | `alerts` | Hourly read-only health checks, one Slack message per problem | `scripts/deploy/run_alerts.sh` | `0 * * * *` | `apply_alerts_service.py`, `docs/ALERTS.md` |
+| `social` | Publishes due, approved organic social slots to the Facebook Page and Instagram (OFF unless `SOCIAL_PUBLISH_ENABLED` is set), `docs/SOCIAL.md` | `scripts/deploy/run_social.sh` | `*/15 * * * *` | `apply_social_service.py` |
 | `backup` | Nightly `pg_dump` to Google Drive, restore check, prune. Own image `scripts/deploy/backup/Dockerfile` | `scripts/deploy/run_backup.sh` | `30 8 * * *` | `apply_backup_service.py`, `docs/BACKUP.md` |
 | `Postgres` | Railway Postgres 18, private network | template | always | `docs/DEPLOY.md` |
 
@@ -282,7 +283,7 @@ git archive HEAD | tar -x -C <empty dir>                 # deploy a clean export
 railway up <that dir> --path-as-root -p 5ea06da2-cc55-4bb7-ac5c-8462d0d95338 -e production -s web -c
 ```
 
-  `-s` takes web, etl, feeds, live, alerts or backup. `backup` builds from the repo root with its own Dockerfile. The `git archive` plus `--path-as-root` form is the pattern Josh uses (UNVERIFIED in-repo: `docs/DEPLOY.md` still shows the older `railway up -s web -c` from a working copy).
+  `-s` takes web, etl, feeds, live, alerts, social or backup. `backup` builds from the repo root with its own Dockerfile. The `git archive` plus `--path-as-root` form is the pattern Josh uses (UNVERIFIED in-repo: `docs/DEPLOY.md` still shows the older `railway up -s web -c` from a working copy).
 - `start_web.sh` runs `python -m etl.migrate` before gunicorn, so a web deploy applies new migrations. Rolling back web does not undo migrations.
 - Secrets are Railway variables only. Names are listed in `docs/DEPLOY.md`. Never print them.
 - Staleness warning: `README.md` and the top of `docs/DEPLOY.md` still describe three services; the real set is in section 1.
