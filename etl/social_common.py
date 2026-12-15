@@ -21,7 +21,9 @@ PAGE_ID = "161085663758792"
 DEFAULT_BASE_URL = "https://web-production-358da.up.railway.app"
 MEDIA_TTL_S = 3600
 IG_CAPTION_MAX = 2200
-RANK_MIN_SPEND = 500.0                      # an ad family counts as ranked only with this much lifetime Meta spend (Upstack new-customer basis)
+RANK_MIN_SPEND = 1000.0                     # an ad family counts as ranked only with this much lifetime Meta spend (Upstack new-customer basis) ...
+RANK_MIN_ROAS = 0.50                        # ... and at least this Upstack new-customer return; spend with a lower return goes to the back of the pool
+CONCEPT_GAP_DAYS = 7                        # at most one variant of a concept (hook A/B ...) in any 7 days
 HEART_KIDNEY = re.compile(r"\b(hearts?|kidneys?)\b", re.I)
 
 
@@ -31,6 +33,37 @@ def caption_ok(text: str, product: str | None) -> bool:
     if not t:
         return False
     return not (product == "vita-bull" and HEART_KIDNEY.search(t))
+
+
+# Dated or promo assets are never scheduled: sales, bumpers, holiday and countdown ads age out, and a price or an end date on a post that runs months later is wrong.
+PROMO = re.compile(r"(\bsale\b|bumper|bfcm|black\s*friday|cyber|el\s*ni[nñ]o|holiday|christmas|countdown|\d+\s*%\s*off|\bends?\s+(?:in|on|at|today|tonight|tomorrow|soon|midnight|sunday|monday|tuesday|wednesday|thursday|friday|saturday|\d)|limited[\s-]*time|hours?\s+left|"
+                   r"offer[\s-]*promo|offer[\s-]*price|price[\s-]*led|free\s+bottles?|\$\s?\d)", re.I)
+
+
+def is_promo(*texts) -> bool:
+    return any(t and PROMO.search(str(t)) for t in texts)
+
+
+def is_internal(name: str) -> bool:
+    return (name or "").strip().lower().startswith("internal-")
+
+
+def nk(text: str) -> str:
+    """Name key: lower case, extension and every non-alphanumeric removed (file names and Meta ad names differ only in punctuation)."""
+    return re.sub(r"[^a-z0-9]+", "", re.sub(r"\.[A-Za-z0-9]{2,4}$", "", (text or "").lower()))
+
+
+def concept_key(name: str) -> str:
+    """The concept a creative belongs to: its name without the hook / variation / copy marker, so hook A and hook B of one concept share a key."""
+    t = re.sub(r"\.[A-Za-z0-9]{2,4}$", "", (name or "").strip().lower())
+    t = t.split(" - ")[0] if " - " in t and len(t.split(" - ")[0]) > 5 else t
+    t = re.sub(r"[-_ ]*copy[-_ \d]*", " ", t)
+    for _ in range(2):
+        t = re.sub(r"(?<![a-z])[-_ ]*(hook|variation|var|h|v|ver)[-_ ]*\d+[a-z]?$", "", t.strip())
+        t = re.sub(r"[-_ ]*(hook|variation|var)[-_ ]*[a-z]$", "", t.strip())
+        t = re.sub(r"[-_ ]*(main[-_ ]*ad|mainad|bumper[-_ ]*ad\d*)$", "", t.strip())
+    t = re.sub(r"(\d)[a-z]$", r"\1", t.strip())
+    return re.sub(r"[^a-z0-9]+", "", t)
 
 
 def ig_caption(text: str) -> str:

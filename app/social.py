@@ -22,7 +22,7 @@ from . import queries as q
 bp = Blueprint("social", __name__)
 DRIVE = "https://www.googleapis.com/drive/v3"
 _LIMITER = "_social_limiter"
-COLS = ("id, slot_date, slot_time, kind, product, asset_file_id, asset_name, asset_mime, asset_width, asset_height, asset_nc_spend, asset_nc_roas, caption, caption_source, status, edited, "
+COLS = ("id, slot_date, slot_time, kind, product, asset_file_id, asset_name, asset_mime, asset_width, asset_height, asset_nc_spend, asset_nc_roas, caption, caption_source, asset_source, status, edited, "
         "fb_post_id, fb_status, fb_attempts, fb_error, ig_post_id, ig_status, ig_attempts, ig_error, note, published_at")
 _session = None
 

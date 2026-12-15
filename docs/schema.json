@@ -34889,7 +34889,7 @@
    "coverage": "from 2026-12-15",
    "caveats": [
     "Nothing is published unless the Railway variable SOCIAL_PUBLISH_ENABLED is on AND a slot is approved.",
-    "asset_nc_roas is the Upstack new-customer return of the ad the asset ran in (lifetime, only when spend >= $500), NULL = never ranked.",
+    "asset_nc_roas is the Upstack new-customer return of the ad the asset ran in (lifetime, only with spend >= $1,000); an asset counts as ranked only at 0.50x or better, NULL = never ranked.",
     "fb_post_id / ig_post_id set means that platform is done: a retry never posts twice."
    ],
    "like": null,
@@ -34959,7 +34959,7 @@
      "name": "asset_assignment_id",
      "type": "bigint",
      "nullable": true,
-     "description": "creative_priorities_assignments.id of the ticket the file came from."
+     "description": "creative_priorities_assignments.id of the ticket the file came from (NULL for a Launched Ads file)."
     },
     {
      "name": "asset_nc_spend",
@@ -34971,7 +34971,7 @@
      "name": "asset_nc_roas",
      "type": "numeric(8,3)",
      "nullable": true,
-     "description": "Lifetime Upstack new-customer revenue / spend of those ads; set only when spend >= 500."
+     "description": "Lifetime Upstack new-customer revenue / spend of the ad family; set only when spend >= 1000."
     },
     {
      "name": "caption",
@@ -34983,7 +34983,7 @@
      "name": "caption_source",
      "type": "text",
      "nullable": false,
-     "description": "ticket_ad_copy | family_content | manual | empty."
+     "description": "ticket_ad_copy | family_content (both = the ad own primary text) | written (generated from the ad hook / transcript) | manual | empty."
     },
     {
      "name": "status",
@@ -35074,6 +35074,24 @@
      "type": "timestamp with time zone",
      "nullable": false,
      "description": "Last change."
+    },
+    {
+     "name": "asset_source",
+     "type": "text",
+     "nullable": false,
+     "description": "ticket = a Production ticket file in Lonvera - Assets; launched = a file of the Drive folder Launched Ads matched to its Meta ad."
+    },
+    {
+     "name": "asset_family_key",
+     "type": "text",
+     "nullable": true,
+     "description": "Meta ad family the asset was ranked on (launched assets), else NULL."
+    },
+    {
+     "name": "concept_key",
+     "type": "text",
+     "nullable": false,
+     "description": "The concept the asset belongs to, hook / variation markers removed; the planner uses one variant of a concept per 7 days."
     }
    ],
    "examples": []
@@ -35146,6 +35164,121 @@
      "type": "timestamp with time zone",
      "nullable": false,
      "description": "When Drive was asked."
+    }
+   ],
+   "examples": []
+  },
+  {
+   "name": "public.social_launched_files",
+   "schema": "public",
+   "relation": "social_launched_files",
+   "kind": "table",
+   "group": "creative",
+   "purpose": "Plumbing: the media files of the Drive folder Launched Ads (Vita Bull, Beef Liver, Boneflex) that the social planner uses as its pool of proven creative.",
+   "grain": "one row per Drive file id",
+   "primary_key": [
+    "drive_file_id"
+   ],
+   "foreign_keys": [],
+   "source": "etl.social_plan --refresh-launched (Drive files.list)",
+   "refresh": "on demand",
+   "coverage": "the Launched Ads folder as of listed_at",
+   "caveats": [
+    "Files under Other, Vital Flow, 7DC Rebuild and Backup2 Copy folders are not listed.",
+    "A file is usable only when its name matches a Meta ad name (then it carries that ad family's spend and return)."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "drive_file_id",
+     "type": "text",
+     "nullable": false,
+     "description": "Drive file id (primary key)."
+    },
+    {
+     "name": "name",
+     "type": "text",
+     "nullable": false,
+     "description": "File name (the Meta ad name plus extension)."
+    },
+    {
+     "name": "mime",
+     "type": "text",
+     "nullable": false,
+     "description": "Mime type."
+    },
+    {
+     "name": "md5",
+     "type": "text",
+     "nullable": false,
+     "description": "Drive md5 checksum."
+    },
+    {
+     "name": "product",
+     "type": "text",
+     "nullable": false,
+     "description": "vita-bull | beef-liver | boneflex, from the top folder."
+    },
+    {
+     "name": "folder_path",
+     "type": "text",
+     "nullable": false,
+     "description": "Folder path below Launched Ads."
+    },
+    {
+     "name": "listed_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the folder was listed."
+    }
+   ],
+   "examples": []
+  },
+  {
+   "name": "public.social_written_captions",
+   "schema": "public",
+   "relation": "social_written_captions",
+   "kind": "table",
+   "group": "creative",
+   "purpose": "Captions written for social assets whose ad has no usable primary text (first-person, ends with a link in bio line). The planner reuses them on every re-plan.",
+   "grain": "one row per Drive file id",
+   "primary_key": [
+    "asset_file_id"
+   ],
+   "foreign_keys": [],
+   "source": "written from the ad hook / transcript, stored by etl.social_plan --store-captions",
+   "refresh": "on demand",
+   "coverage": "assets that needed one",
+   "caveats": [
+    "Vital Bull captions name testicle, liver, prostate or bone marrow only."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "asset_file_id",
+     "type": "text",
+     "nullable": false,
+     "description": "Drive file id of the asset (primary key)."
+    },
+    {
+     "name": "caption",
+     "type": "text",
+     "nullable": false,
+     "description": "The caption text."
+    },
+    {
+     "name": "product",
+     "type": "text",
+     "nullable": true,
+     "description": "Product of the asset."
+    },
+    {
+     "name": "written_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When it was written."
     }
    ],
    "examples": []

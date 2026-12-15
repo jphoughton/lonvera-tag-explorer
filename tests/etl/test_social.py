@@ -53,9 +53,11 @@ def test_switches():
     assert not sc.token_present({"META_PAGE_TOKEN": " "}) and sc.token_present({"META_PAGE_TOKEN": "x"})
 
 
-def cand(i, product, kinds, roas=None, copies=(), mime="image/png"):
-    return {"file_id": f"F{i:09d}xx", "name": f"a{i}", "mime": mime, "assignment_id": i, "product": product, "width": 1, "height": 1, "kinds": set(kinds), "spend": 900 if roas else None,
-            "roas": roas, "copies": list(copies)}
+def cand(i, product, kinds, roas=None, copies=(), mime="image/png", concept=None, tier=None, written=""):
+    t = tier if tier is not None else (0 if roas else 1)
+    return {"file_id": f"F{i:09d}xx", "name": f"a{i}", "mime": mime, "assignment_id": i, "product": product, "width": 1, "height": 1, "kinds": set(kinds), "spend": 2900 if roas else None,
+            "roas": roas, "copies": list(copies), "tier": t, "concept": concept if concept is not None else f"c{i}", "written": written, "src": "ticket", "family_key": None, "promo": False,
+            "ctx": {}}
 
 
 def test_plan_rotates_ranks_and_never_reuses():
@@ -90,6 +92,38 @@ def test_plan_leaves_edited_and_filled_slots_alone():
           (D + dt.timedelta(days=1), T18, "feed"): {"asset_file_id": None, "edited": False, "status": "planned"}}
     out = sp.plan(cands, {"feed": [T9, T18], "story": [], "reel": []}, [D, D + dt.timedelta(days=1)], ex, {"KEEP"})
     assert [(s["slot_date"], s["slot_time"]) for s in out] == [(D + dt.timedelta(days=1), T18)] and out[0]["exists"]
+
+
+def test_tiers_order_ranked_then_untested_then_weak():
+    a, b, c, d = cand(1, "boneflex", {"feed"}, roas=0.8), cand(2, "boneflex", {"feed"}, roas=1.5), cand(3, "boneflex", {"feed"}), cand(4, "boneflex", {"feed"}, roas=0.3, tier=2)
+    assert [x["file_id"] for x in sp.sort_pool([d, c, a, b])] == [b["file_id"], a["file_id"], c["file_id"], d["file_id"]]
+
+
+def test_one_variant_of_a_concept_per_seven_days():
+    cands = [cand(i, "boneflex", {"feed"}, roas=2.0 - i * 0.1, concept="same" if i < 4 else f"x{i}", copies=[("c", "ticket_ad_copy")]) for i in range(8)]
+    out = sp.plan(cands, {"feed": [T9], "story": [], "reel": []}, [D + dt.timedelta(days=i) for i in range(9)], {}, set())
+    same = sorted(s["slot_date"] for s in out if s["asset"] and s["asset"]["concept"] == "same")
+    assert same and all((b - a).days >= 7 for a, b in zip(same, same[1:]))
+    assert sum(1 for s in out if s['asset']) >= 6
+
+
+def test_written_caption_is_used_and_marked_when_the_ad_has_none():
+    out = sp.plan([cand(1, "beef-liver", {"feed"}, written="I take this daily.\nLink in bio.")], {"feed": [T9], "story": [], "reel": []}, [D], {}, set())
+    assert (out[0]["caption"], out[0]["caption_source"]) == ("I take this daily.\nLink in bio.", "written")
+    out = sp.plan([cand(1, "beef-liver", {"feed"})], {"feed": [T9], "story": [], "reel": []}, [D], {}, set())
+    assert out[0]["caption"] == "" and "caption" in out[0]["note"]
+
+
+def test_promo_internal_and_concept_rules():
+    from etl import social_common as c
+    for t in ("Lonvera Bone Flex Ad 49 - Goodbye El Nino Sale Bumper", "Black Friday", "Cyber Monday", "Christmas gift", "40% off today", "Only $29 now", "Sale ends tonight", "limited time", "countdown"):
+        assert c.is_promo(t), t
+    for t in ("What ends the cycle of fatigue", "Liver for hair", "Real organ nutrition"):
+        assert not c.is_promo(t), t
+    assert c.is_internal("Internal-charcoal-review-square.jpg") and not c.is_internal("VB-07.mp4")
+    assert c.concept_key("VB-07-HOOK3.mp4") == c.concept_key("VB-07-HOOK4.mp4") == "vb07"
+    assert c.concept_key("Liver-150 - Copy 4 - BL-MERGE") == "liver150"
+    assert c.concept_key("Bull-498-Hook2") == c.concept_key("bull-498-hook3")
 
 
 def test_captions_skip_heart_and_kidney_for_vital_bull():
@@ -231,8 +265,10 @@ def test_instagram_daily_limit_defers_without_burning_an_attempt(pgc):
 
 
 def test_planner_writes_only_empty_slots(pgc, monkeypatch):
+    pgc.execute("TRUNCATE social_launched_files, social_written_captions")
     pgc.execute("DELETE FROM social_slot_config")
     pgc.execute("INSERT INTO social_slot_config (kind, local_time) VALUES ('feed','09:00'), ('story','08:00')")
+    pgc.execute("INSERT INTO social_launched_files (drive_file_id, name, mime, product) VALUES ('NOMATCHFILE01', 'nothing.mp4', 'video/mp4', 'boneflex')")
     pgc.execute("TRUNCATE asset_sync_files, creative_priorities_assignments RESTART IDENTITY CASCADE")
     pgc.execute("INSERT INTO creative_priorities_assignments (concept_key, text_key, product, vendor, for_week, launched_ad_ids, ad_copy) VALUES ('c','t','boneflex','v','2026-12-14','[]', %s)",
                 (json.dumps({"v": {"primary_texts": ["Hello caption"]}}),))
