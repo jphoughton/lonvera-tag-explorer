@@ -53,10 +53,10 @@ def test_switches():
     assert not sc.token_present({"META_PAGE_TOKEN": " "}) and sc.token_present({"META_PAGE_TOKEN": "x"})
 
 
-def cand(i, product, kinds, roas=None, copies=(), mime="image/png", concept=None, tier=None, written=""):
+def cand(i, product, kinds, roas=None, copies=(), mime="image/png", concept=None, tier=None, written=None):
     t = tier if tier is not None else (0 if roas else 1)
     return {"file_id": f"F{i:09d}xx", "name": f"a{i}", "mime": mime, "assignment_id": i, "product": product, "width": 1, "height": 1, "kinds": set(kinds), "spend": 2900 if roas else None,
-            "roas": roas, "copies": list(copies), "tier": t, "concept": concept if concept is not None else f"c{i}", "written": written, "src": "ticket", "family_key": None, "promo": False,
+            "roas": roas, "copies": list(copies), "tier": t, "concept": concept if concept is not None else f"c{i}", "written": written or {}, "ad_texts": [x[0] for x in copies][:2], "src": "ticket", "family_key": None, "promo": False,
             "ctx": {}}
 
 
@@ -108,7 +108,7 @@ def test_one_variant_of_a_concept_per_seven_days():
 
 
 def test_written_caption_is_used_and_marked_when_the_ad_has_none():
-    out = sp.plan([cand(1, "beef-liver", {"feed"}, written="I take this daily.\nLink in bio.")], {"feed": [T9], "story": [], "reel": []}, [D], {}, set())
+    out = sp.plan([cand(1, "beef-liver", {"feed"}, written={1: "I take this daily.\nLink in bio."})], {"feed": [T9], "story": [], "reel": []}, [D], {}, set())
     assert (out[0]["caption"], out[0]["caption_source"]) == ("I take this daily.\nLink in bio.", "written")
     out = sp.plan([cand(1, "beef-liver", {"feed"})], {"feed": [T9], "story": [], "reel": []}, [D], {}, set())
     assert out[0]["caption"] == "" and "caption" in out[0]["note"]
@@ -304,3 +304,54 @@ def test_store_captions_rejects_bad_text(pgc):
             sp.store_captions(pgc, {"LAUNCHEDFILE1": bad})
     pgc.execute("TRUNCATE social_written_captions")
     pgc.commit()
+
+
+PATR = {"reel": [T9, T18], "story": [T8, T12, T20], "feed": []}
+
+
+def vid(i, product, roas=None, written=None, tier=None):
+    return cand(i, product, {"reel", "story"}, roas=roas, mime="video/mp4", copies=[("Ad text " + str(i), "ticket_ad_copy")], written=written, tier=tier)
+
+
+def test_reels_take_ranked_winners_first_best_first_and_stories_the_rest():
+    c = [vid(i, "vita-bull", roas=3.0 - i * 0.1) for i in range(4)] + [vid(10 + i, "beef-liver", roas=2.0 - i * 0.1) for i in range(4)] + [vid(20 + i, "boneflex", roas=1.5 - i * 0.1) for i in range(4)]
+    c += [vid(30 + i, p, tier=1) for i in range(6) for p in ("vita-bull", "beef-liver", "boneflex")]
+    out = sp.plan(c, PATR, [D + dt.timedelta(days=i) for i in range(2)], {}, set())
+    reels = [s for s in out if s["kind"] == "reel"]
+    assert len(reels) == 4 and all(s["asset"]["tier"] == 0 for s in reels)
+    assert [s["asset"]["product"] for s in reels[:3]] == ["vita-bull", "beef-liver", "boneflex"]
+    assert reels[0]["asset"]["roas"] == 3.0 and reels[0]["ad_text"].startswith("Ad text")
+    stories = [s for s in out if s["kind"] == "story"]
+    assert stories and all(s["caption"] == "" for s in stories)
+
+
+def test_a_winner_repeats_as_a_reel_only_after_30_days_with_its_own_caption():
+    w = vid(1, "boneflex", roas=2.0, written={1: "First caption.\nLink in bio.", 2: "Second caption.\nLink in bio."})
+    days = [D + dt.timedelta(days=i) for i in (0, 10, 29, 30, 31)]
+    out = sp.plan([w], {"reel": [T9], "story": [], "feed": []}, days, {}, set())
+    got = {s["slot_date"]: s for s in out if s["asset"]}
+    assert sorted(got) == [D, D + dt.timedelta(days=30)]
+    assert got[D]["caption"].startswith("First") and got[D + dt.timedelta(days=30)]["caption"].startswith("Second")
+    assert got[D + dt.timedelta(days=30)]["variant"] == 2 and got[D]["caption_source"] == "written"
+
+
+def test_reel_without_a_written_caption_is_reported_and_untested_fills_after_winners():
+    c = [vid(1, "boneflex", roas=2.0), vid(2, "boneflex", tier=1)]
+    out = sp.plan(c, {"reel": [T9], "story": [], "feed": []}, [D, D + dt.timedelta(days=1), D + dt.timedelta(days=2)], {}, set())
+    assert [s["asset"]["tier"] for s in out if s["asset"]] == [0, 1] and all(s["caption"] == "" for s in out)
+
+
+def test_story_never_reuses_an_asset():
+    out = sp.plan([vid(1, "boneflex", roas=2.0)], {"reel": [], "story": [T8, T12], "feed": []}, [D, D + dt.timedelta(days=40)], {}, set())
+    assert sum(1 for s in out if s["asset"]) == 1
+
+
+def test_reel_goes_to_instagram_as_reels_and_facebook_video_reels(pgc):
+    add_slot(pgc, NOW.replace(minute=0), kind="reel", mime="video/mp4", fid="FILE00000009")
+    http = FakeHttp(ig_script({("POST", "161085663758792/video_reels"): Resp(200, {"video_id": "R1", "upload_url": "https://rupload.example/r"}),
+                               ("POST", "https://rupload.example/r"): Resp(200, {"success": True})}))
+    pub.run(pgc, env=ENV, http=http, now=NOW, sleep=lambda s: None)
+    d = [c["data"] for c in http.calls if c["url"].endswith("IG9/media")][0]
+    assert d["media_type"] == "REELS" and d["share_to_feed"] == "true" and d["caption"] == "Hello"
+    assert any(c["url"].endswith("161085663758792/video_reels") for c in http.calls)
+    assert pgc.execute("SELECT status FROM social_slots").fetchone()["status"] == "published"
