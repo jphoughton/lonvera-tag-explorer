@@ -36,7 +36,7 @@ def caption_ok(text: str, product: str | None) -> bool:
 
 
 # Dated or promo assets are never scheduled: sales, bumpers, holiday and countdown ads age out, and a price or an end date on a post that runs months later is wrong.
-PROMO = re.compile(r"(\bsale\b|bumper|bfcm|black\s*friday|cyber|el\s*ni[nñ]o|holiday|christmas|countdown|\d+\s*%\s*off|\bends?\s+(?:in|on|at|today|tonight|tomorrow|soon|midnight|sunday|monday|tuesday|wednesday|thursday|friday|saturday|\d)|limited[\s-]*time|hours?\s+left|"
+PROMO = re.compile(r"(\bsale\b|bumper|bfcm|black\s*friday|cyber|el\s*ni[nñ]o|holiday|christmas|xmas|reindeer|santa|new\s*year|countdown|\d+\s*%\s*off|\bends?\s+(?:in|on|at|today|tonight|tomorrow|soon|midnight|sunday|monday|tuesday|wednesday|thursday|friday|saturday|\d)|limited[\s-]*time|hours?\s+left|"
                    r"buy\s*\d+\s*,?\s*get\s*\d+|\bb\d+g\d+\b|bogo|free\s+shipping|offer[\s-]*promo|offer[\s-]*price|price[\s-]*led|free\s+bottles?|\$\s?\d)", re.I)
 
 
