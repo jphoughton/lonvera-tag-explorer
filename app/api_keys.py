@@ -65,6 +65,8 @@ PARTNER_READ_BLOCKED = frozenset({
     "/api/priorities/vendor-links", "/api/priorities/vendor/<token>", "/api/priorities/vendor/<token>/<int:aid>/comments", "/api/priorities/vendor/<token>/<int:aid>/detail",
     "/api/priorities/assignments", "/api/priorities/assignments/<int:aid>/comments", "/api/priorities/assignments/<int:aid>/detail", "/api/priorities/assignments/<int:aid>/launch",
     "/api/priorities/assignments/<int:aid>/transcripts", "/api/priorities/board", "/api/priorities/cuts", "/api/priorities/cuts/ads", "/api/priorities/backlog", "/api/priorities/whiteboard", "/api/priorities/cut-views", "/api/priorities/vendor-capacity", "/api/priorities/launch/settings",
+    # the organic social calendar (captions and planned posts are not public): for the signed-in page only
+    "/api/social/slots", "/api/social/status", "/api/social/thumb/<int:slot_id>",
     # the team's own idea notes (manual concepts carry internal notes)
     "/api/priorities/manual", "/api/priorities/manual/<int:rid>"})
 # Reads that stay blocked for EVERY partner scope, partner_read_all included, because they return or open something that gives access: saved-view tokens, vendor link tokens, the brain key.

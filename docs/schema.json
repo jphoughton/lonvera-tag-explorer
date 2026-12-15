@@ -34816,6 +34816,339 @@
     }
    ],
    "examples": []
+  },
+  {
+   "name": "public.social_slot_config",
+   "schema": "public",
+   "relation": "social_slot_config",
+   "kind": "table",
+   "group": "creative",
+   "purpose": "The daily posting pattern for organic social: one row per post a day (kind and Pacific clock time). Change it here and the next etl.social_plan run uses it; no code change.",
+   "grain": "one row per (kind, local_time)",
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [],
+   "source": "seeded by migration 313, edited by hand",
+   "refresh": "static",
+   "coverage": "n/a",
+   "caveats": [
+    "Josh 2026-12-14: 2 feed + 3 story slots a day, no Reels; kind reel is supported but has no active row.",
+    "Turning a row off does not delete slots already planned."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "id",
+     "type": "integer",
+     "nullable": false,
+     "description": "Primary key."
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "nullable": false,
+     "description": "feed | reel | story."
+    },
+    {
+     "name": "local_time",
+     "type": "time without time zone",
+     "nullable": false,
+     "description": "Pacific clock time of the post."
+    },
+    {
+     "name": "active",
+     "type": "boolean",
+     "nullable": false,
+     "description": "false = the planner ignores this row."
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the row was added."
+    }
+   ],
+   "examples": []
+  },
+  {
+   "name": "public.social_slots",
+   "schema": "public",
+   "relation": "social_slots",
+   "kind": "table",
+   "group": "creative",
+   "purpose": "Organic social calendar: one row per post, published to both the Lonvera Facebook Page and its linked Instagram account.",
+   "grain": "one row per (slot_date, slot_time, kind), Pacific",
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [],
+   "source": "etl.social_plan fills it; the /social page edits it; etl.social_publish publishes it",
+   "refresh": "planner on demand; publisher every 15 minutes (cron service social)",
+   "coverage": "from 2026-12-15",
+   "caveats": [
+    "Nothing is published unless the Railway variable SOCIAL_PUBLISH_ENABLED is on AND a slot is approved.",
+    "asset_nc_roas is the Upstack new-customer return of the ad the asset ran in (lifetime, only when spend >= $500), NULL = never ranked.",
+    "fb_post_id / ig_post_id set means that platform is done: a retry never posts twice."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "nullable": false,
+     "description": "Primary key."
+    },
+    {
+     "name": "slot_date",
+     "type": "date",
+     "nullable": false,
+     "description": "Pacific date of the post."
+    },
+    {
+     "name": "slot_time",
+     "type": "time without time zone",
+     "nullable": false,
+     "description": "Pacific clock time of the post."
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "nullable": false,
+     "description": "feed | reel | story."
+    },
+    {
+     "name": "product",
+     "type": "text",
+     "nullable": true,
+     "description": "vita-bull | beef-liver | boneflex (rotated evenly), NULL when no asset was found."
+    },
+    {
+     "name": "asset_file_id",
+     "type": "text",
+     "nullable": true,
+     "description": "Drive file id in the folder Lonvera - Assets."
+    },
+    {
+     "name": "asset_name",
+     "type": "text",
+     "nullable": false,
+     "description": "File name of the asset."
+    },
+    {
+     "name": "asset_mime",
+     "type": "text",
+     "nullable": false,
+     "description": "Mime type of the asset (image/* or video/*)."
+    },
+    {
+     "name": "asset_width",
+     "type": "integer",
+     "nullable": true,
+     "description": "Pixel width reported by Drive."
+    },
+    {
+     "name": "asset_height",
+     "type": "integer",
+     "nullable": true,
+     "description": "Pixel height reported by Drive."
+    },
+    {
+     "name": "asset_assignment_id",
+     "type": "bigint",
+     "nullable": true,
+     "description": "creative_priorities_assignments.id of the ticket the file came from."
+    },
+    {
+     "name": "asset_nc_spend",
+     "type": "numeric(14,2)",
+     "nullable": true,
+     "description": "Lifetime Meta spend of the ticket's launched ads (Upstack new-customer basis), NULL when none launched."
+    },
+    {
+     "name": "asset_nc_roas",
+     "type": "numeric(8,3)",
+     "nullable": true,
+     "description": "Lifetime Upstack new-customer revenue / spend of those ads; set only when spend >= 500."
+    },
+    {
+     "name": "caption",
+     "type": "text",
+     "nullable": false,
+     "description": "Post text (the ad's own primary text). Empty for Stories."
+    },
+    {
+     "name": "caption_source",
+     "type": "text",
+     "nullable": false,
+     "description": "ticket_ad_copy | family_content | manual | empty."
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "nullable": false,
+     "description": "planned | approved | skipped | published | failed. Only approved slots are published."
+    },
+    {
+     "name": "edited",
+     "type": "boolean",
+     "nullable": false,
+     "description": "true once a person changed the slot (asset, caption, status): the planner never touches it again."
+    },
+    {
+     "name": "fb_post_id",
+     "type": "text",
+     "nullable": true,
+     "description": "Facebook post / photo / video / story id once published."
+    },
+    {
+     "name": "fb_status",
+     "type": "text",
+     "nullable": false,
+     "description": "empty = not tried | done | failed."
+    },
+    {
+     "name": "fb_attempts",
+     "type": "integer",
+     "nullable": false,
+     "description": "Publish attempts on Facebook (3 at most)."
+    },
+    {
+     "name": "fb_error",
+     "type": "text",
+     "nullable": false,
+     "description": "Last Facebook error text, no tokens."
+    },
+    {
+     "name": "ig_container_id",
+     "type": "text",
+     "nullable": true,
+     "description": "Instagram media container id, kept so a retry resumes instead of creating a second container."
+    },
+    {
+     "name": "ig_post_id",
+     "type": "text",
+     "nullable": true,
+     "description": "Instagram media id once published."
+    },
+    {
+     "name": "ig_status",
+     "type": "text",
+     "nullable": false,
+     "description": "empty = not tried | done | failed."
+    },
+    {
+     "name": "ig_attempts",
+     "type": "integer",
+     "nullable": false,
+     "description": "Publish attempts on Instagram (3 at most)."
+    },
+    {
+     "name": "ig_error",
+     "type": "text",
+     "nullable": false,
+     "description": "Last Instagram error text, no tokens."
+    },
+    {
+     "name": "note",
+     "type": "text",
+     "nullable": false,
+     "description": "Plain-English note: why the slot is empty, why it failed."
+    },
+    {
+     "name": "published_at",
+     "type": "timestamp with time zone",
+     "nullable": true,
+     "description": "When both platforms were done."
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When the planner created the slot."
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "Last change."
+    }
+   ],
+   "examples": []
+  },
+  {
+   "name": "public.social_asset_dims",
+   "schema": "public",
+   "relation": "social_asset_dims",
+   "kind": "table",
+   "group": "creative",
+   "purpose": "Plumbing: pixel size and length of Drive files in Lonvera - Assets, read once from Drive so the social planner can tell feed shapes (1:1, 4:5) from 9:16.",
+   "grain": "one row per Drive file id",
+   "primary_key": [
+    "drive_file_id"
+   ],
+   "foreign_keys": [],
+   "source": "etl.social_plan (Drive files.get)",
+   "refresh": "on demand, never re-read",
+   "coverage": "files tied to Production tickets",
+   "caveats": [
+    "width and height are NULL when Drive has not processed the file yet."
+   ],
+   "like": null,
+   "domain": null,
+   "columns": [
+    {
+     "name": "drive_file_id",
+     "type": "text",
+     "nullable": false,
+     "description": "Drive file id (primary key)."
+    },
+    {
+     "name": "width",
+     "type": "integer",
+     "nullable": true,
+     "description": "Pixel width, NULL if unknown."
+    },
+    {
+     "name": "height",
+     "type": "integer",
+     "nullable": true,
+     "description": "Pixel height, NULL if unknown."
+    },
+    {
+     "name": "duration_ms",
+     "type": "integer",
+     "nullable": true,
+     "description": "Video length in milliseconds, NULL for images."
+    },
+    {
+     "name": "mime",
+     "type": "text",
+     "nullable": false,
+     "description": "Mime type."
+    },
+    {
+     "name": "size_bytes",
+     "type": "bigint",
+     "nullable": true,
+     "description": "File size in bytes."
+    },
+    {
+     "name": "name",
+     "type": "text",
+     "nullable": false,
+     "description": "File name."
+    },
+    {
+     "name": "checked_at",
+     "type": "timestamp with time zone",
+     "nullable": false,
+     "description": "When Drive was asked."
+    }
+   ],
+   "examples": []
   }
  ],
  "excluded": [

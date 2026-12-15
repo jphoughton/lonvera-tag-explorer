@@ -121,7 +121,7 @@ def etl_jobs() -> list[dict]:
             continue
         n += 1
         jobs.append({"service": "feeds", "order": n, "module": mod, "args": arg.strip(), "fatal": True, "note": ""})
-    for svc, script in (("live", "run_live.sh"), ("alerts", "run_alerts.sh"), ("backup", "run_backup.sh"), ("breakdowns", "run_breakdowns.sh"), ("launch worker (no service)", "run_launch_worker.sh")):
+    for svc, script in (("live", "run_live.sh"), ("alerts", "run_alerts.sh"), ("social", "run_social.sh"), ("backup", "run_backup.sh"), ("breakdowns", "run_breakdowns.sh"), ("launch worker (no service)", "run_launch_worker.sh")):
         for mod in dict.fromkeys(_modules_in(DEPLOY / script)):
             if mod != "etl.migrate":
                 jobs.append({"service": svc, "order": 1, "module": mod, "args": "", "fatal": True, "note": ""})

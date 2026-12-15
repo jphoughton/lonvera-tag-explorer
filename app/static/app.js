@@ -31,6 +31,7 @@ import { competitorsPage } from './js/pages/competitors.js';
 import { lookupPage } from './js/pages/lookup.js';
 import { connectAgentPage } from './js/pages/connect_agent.js';
 import { livePage } from './js/pages/live.js';
+import { socialPage } from './js/pages/social.js';
 import { inventoryHistoryPage } from './js/pages/inventory_history.js';
 import { ncConversionPage } from './js/pages/nc_conversion.js';
 
@@ -40,7 +41,7 @@ const homePage = (ctx) => { const pl = currentPlatform(); return pl === 'all' ? 
 const campaignsRoute = (ctx) => { const pl = currentPlatform(); return pl === 'google' ? googlePage(ctx) : pl === 'all' ? allCampaignsPage(ctx) : campaignsPage(ctx); };
 // page functions by id; the URL patterns, Back targets, filters and defaults of each page are in js/pageconfig.js (PAGES)
 const PAGE_FNS = {
-  login: loginPage, amazon: amazonPage, 'no-attribution': noAttributionPage, home: homePage, campaigns: campaignsRoute, countries: countriesPage, pages: pagesPage, 'landing-pages': landingPagesPage, promotions: promotionsPage, 'madre-review': madreReviewPage, trends: trendsPage, daily: dailyPage, email: emailPage, 'inventory-history': inventoryHistoryPage, 'nc-conversion': ncConversionPage, live: livePage, priorities: prioritiesPage, 'priorities-view': prioritiesViewPage,
+  login: loginPage, amazon: amazonPage, 'no-attribution': noAttributionPage, home: homePage, campaigns: campaignsRoute, countries: countriesPage, pages: pagesPage, 'landing-pages': landingPagesPage, promotions: promotionsPage, 'madre-review': madreReviewPage, trends: trendsPage, daily: dailyPage, email: emailPage, 'inventory-history': inventoryHistoryPage, 'nc-conversion': ncConversionPage, live: livePage, social: socialPage, priorities: prioritiesPage, 'priorities-view': prioritiesViewPage,
   production: productionPage, 'priorities-vendors': vendorsPage, 'priorities-board': whiteboardPage, competitors: competitorsPage, vendor: vendorPage, lookup: lookupPage, 'connect-agent': connectAgentPage, product: productPage, ad: adPage,
 };
 const routes = PAGES.map((r) => ({ ...r, page: PAGE_FNS[r.id] }));
