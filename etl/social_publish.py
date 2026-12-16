@@ -42,11 +42,15 @@ class Deferred(Exception):
 
 
 class Graph:
-    def __init__(self, token: str, http=None, sleep=time.sleep):
+    def __init__(self, token: str, http=None, sleep=time.sleep, hide=()):
         self._tok, self.http, self.sleep = token, http or requests, sleep
+        self._hide = [t for t in (token, *hide) if t]
 
     def _clean(self, s) -> str:
-        return db.scrub(str(s).replace(self._tok, "***"))[:500]
+        s = str(s)
+        for t in self._hide:
+            s = s.replace(t, "***")
+        return db.scrub(s)[:500]
 
     def call(self, method: str, path: str, data: dict | None = None, params: dict | None = None, url: str | None = None, headers: dict | None = None) -> dict:
         h = {"Authorization": "Bearer " + self._tok}                       # in a header, never in a URL
@@ -66,6 +70,15 @@ class Graph:
 
 
 # ---------------------------------------------------------------------------------------------------------------- Facebook
+def page_graph(g: Graph, page_id: str = PAGE_ID) -> Graph:
+    """Facebook Page edges (videos, Reels, Stories, photos) need the Page's own token; META_PAGE_TOKEN holds the system user's token.
+    The Page token is read once per run with that token, kept in memory only, never stored or logged. Instagram keeps the system user token."""
+    tok = (g.call("GET", page_id, params={"fields": "access_token"}).get("access_token") or "").strip()
+    if not tok:
+        raise GraphError("Meta returned no Page token for the Page; the system user needs the Page assigned to it")
+    return Graph(tok, http=g.http, sleep=g.sleep, hide=(g._tok,))
+
+
 def facebook_publish(g: Graph, slot: dict, page_id: str = PAGE_ID) -> str:
     kind, video = slot["kind"], (slot["asset_mime"] or "").startswith("video/")
     url = media_url(slot["asset_file_id"])
@@ -190,7 +203,9 @@ def process(conn, g: Graph, slot: dict, ctx: dict, sleep=time.sleep) -> dict:
     sid = slot["id"]
     if slot["fb_status"] != "done" and slot["fb_attempts"] < MAX_ATTEMPTS:
         try:
-            pid = facebook_publish(g, slot)
+            if "fb_g" not in ctx:
+                ctx["fb_g"] = page_graph(g)
+            pid = facebook_publish(ctx["fb_g"], slot)
             conn.execute("UPDATE social_slots SET fb_post_id=%s, fb_status='done', fb_error='', updated_at=now() WHERE id=%s", (pid, sid))
             conn.commit()
             out["fb"] = "done"
