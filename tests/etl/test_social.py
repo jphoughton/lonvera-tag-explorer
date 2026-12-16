@@ -184,7 +184,7 @@ NOW = dt.datetime(2026, 12, 15, 9, 5, tzinfo=sc.PT)
 
 
 def ig_script(extra=None):
-    s = {("GET", "161085663758792"): Resp(200, {"instagram_business_account": {"id": "IG9"}}),
+    s = {("GET", "161085663758792"): Resp(200, {"instagram_business_account": {"id": "IG9"}, "access_token": "PAGE-TOKEN-VALUE"}),
          ("GET", "IG9/content_publishing_limit"): Resp(200, {"data": [{"quota_usage": 1, "config": {"quota_total": 50}}]}),
          ("POST", "IG9/media"): Resp(200, {"id": "CONT1"}), ("GET", "CONT1"): Resp(200, {"status_code": "FINISHED"}),
          ("POST", "IG9/media_publish"): Resp(200, {"id": "IGPOST"}), ("POST", "161085663758792/photos"): Resp(200, {"id": "P1", "post_id": "PG_P1"})}
@@ -355,3 +355,29 @@ def test_reel_goes_to_instagram_as_reels_and_facebook_video_reels(pgc):
     assert d["media_type"] == "REELS" and d["share_to_feed"] == "true" and d["caption"] == "Hello"
     assert any(c["url"].endswith("161085663758792/video_reels") for c in http.calls)
     assert pgc.execute("SELECT status FROM social_slots").fetchone()["status"] == "published"
+
+
+def test_facebook_uses_the_page_token_and_instagram_the_system_user_token(pgc):
+    add_slot(pgc, NOW.replace(minute=0), kind="reel", mime="video/mp4", fid="FILE00000010")
+    http = FakeHttp(ig_script({("POST", "161085663758792/video_reels"): Resp(200, {"video_id": "R2", "upload_url": "https://rupload.example/r2"}),
+                               ("POST", "https://rupload.example/r2"): Resp(200, {"success": True})}))
+    pub.run(pgc, env=ENV, http=http, now=NOW, sleep=lambda s: None)
+    fb = [c for c in http.calls if "video_reels" in c["url"] or "rupload" in c["url"]]
+    ig = [c for c in http.calls if "IG9/" in c["url"]]
+    assert fb and all(c["headers"]["Authorization"] == "Bearer PAGE-TOKEN-VALUE" for c in fb)
+    assert ig and all(c["headers"]["Authorization"] == "Bearer TOKEN-SECRET-VALUE" for c in ig)
+    assert sum(1 for c in http.calls if (c["params"] or {}).get("fields") == "access_token") == 1      # fetched once per run
+    assert all("PAGE-TOKEN-VALUE" not in c["url"] for c in http.calls)
+    assert pgc.execute("SELECT status FROM social_slots").fetchone()["status"] == "published"
+
+
+def test_facebook_errors_hide_both_tokens_and_a_missing_page_token_is_an_attempt(pgc):
+    sid = add_slot(pgc, NOW.replace(minute=0), kind="reel", mime="video/mp4", fid="FILE00000011")
+    bad = Resp(403, {"error": {"message": "no PAGE-TOKEN-VALUE TOKEN-SECRET-VALUE", "code": 200}})
+    pub.run(pgc, env=ENV, http=FakeHttp(ig_script({("POST", "161085663758792/video_reels"): bad})), now=NOW, sleep=lambda s: None)
+    s = pgc.execute("SELECT * FROM social_slots WHERE id=%s", (sid,)).fetchone()
+    assert s["fb_attempts"] == 1 and "PAGE-TOKEN-VALUE" not in s["fb_error"] and "TOKEN-SECRET-VALUE" not in s["fb_error"]
+    sid2 = add_slot(pgc, NOW.replace(minute=2), kind="reel", mime="video/mp4", fid="FILE00000012")
+    pub.run(pgc, env=ENV, http=FakeHttp(ig_script({("GET", "161085663758792"): Resp(200, {"instagram_business_account": {"id": "IG9"}})})), now=NOW, sleep=lambda s: None)
+    s2 = pgc.execute("SELECT * FROM social_slots WHERE id=%s", (sid2,)).fetchone()
+    assert s2["fb_attempts"] == 1 and "no Page token" in s2["fb_error"] and s2["ig_status"] == "done"
